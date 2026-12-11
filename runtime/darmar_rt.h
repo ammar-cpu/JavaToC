@@ -1,5 +1,4 @@
-mvn -q package#ifndef DARMAR_RT_H
-#define DARMAR_RT_H
+#ifndef DARMAR_RT_H#define DARMAR_RT_H
 
 #include <stdint.h>
 #include <stdlib.h>
