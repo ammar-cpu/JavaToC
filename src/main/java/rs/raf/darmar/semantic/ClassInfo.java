@@ -38,11 +38,12 @@ public final class ClassInfo {
         return null;
     }
 
-    public List<MethodInfo> candidates(String methodName, int argCount) {
+    public List<MethodInfo> candidates(String methodName, int argCount, ClassInfo caller) {
         List<MethodInfo> result = new ArrayList<>();
         for (ClassInfo c = this; c != null; c = c.parent)
             for (MethodInfo m : c.methods)
                 if (m.name.equals(methodName) && m.paramTypes.size() == argCount
+                        && (!m.isPrivate || m.owner == caller)   // nedostupne private nisu kandidati, kao u Javi
                         && result.stream().noneMatch(r -> r.sameParams(m)))
                     result.add(m);
         return result;

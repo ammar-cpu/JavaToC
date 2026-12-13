@@ -30,7 +30,7 @@ komentarom `// popunjava semantika`, a **generator** samo cita i nista ne zaklju
 
 Dodela i `++`/`--` su naredbe, ne izrazi, pa ne postoje kao `Expr`.
 
-## Sta semantika upisuje (odeljak 6 plana)
+## Sta semantika upisuje
 
 | Gde | Polje | Znacenje |
 |---|---|---|
@@ -50,6 +50,29 @@ Dodela i `++`/`--` su naredbe, ne izrazi, pa ne postoje kao `Expr`.
 
 Raspored structova i vtable-ova (`LayoutBuilder`) i imena C funkcija (`NameMangler`)
 racuna generator iz ovih podataka.
+
+## Obaveze izmedju faza
+
+**AstBuilder**
+- Modifikatori idu u `EnumSet`, da bi ispis `--ast` uvek imao isti redosled.
+- Ponovljen modifikator (`public public`), `public` i `private` zajedno i `static`
+  na konstruktoru su greska. Prijavljuju se pre ubacivanja u skup, jer ga skup ne vidi.
+- `ClassDecl.constructors` je izmenljiva lista (`ArrayList`), jer semantika u nju
+  dodaje podrazumevani konstruktor. `List.of` i `stream().toList()` ne mogu.
+- `2147483648` je dozvoljen samo kao operand unarnog minusa i tada je ceo izraz
+  `IntLit(Integer.MIN_VALUE)`. Svaki drugi int literal van opsega je greska.
+
+**Semantika**
+- Drugi prolaz proverava ciklicno nasledjivanje pre nego sto bilo ko pozove
+  `isSubclassOf`, `lookupField` ili `candidates`, jer se na ciklusu vrte zauvek.
+- `candidates` dobija klasu iz koje se poziva: `private` metoda druge klase nije
+  kandidat, kao u Javi (`f(int)` private i `f(double)` public, poziv `f(1)` spolja bira `f(double)`).
+- `overrides` ostaje null kad je metoda roditelja `private`. Takva metoda se ne nasledjuje,
+  pa metoda deteta sa istim potpisom nije redefinisanje i ne deli slot u vtable-u.
+
+**Generator**
+- Poziv staticke metode preko izraza (`napravi().m()`) i dalje izracunava izraz
+  zbog bocnih efekata, iako je `kind == DIRECT`.
 
 ## Predlog EBNF-a za TODO u jezik.md
 
