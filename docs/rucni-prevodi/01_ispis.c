@@ -1,4 +1,3 @@
-// Rucni prevod tests/valid/01_ispis.java.
 #include "darmar_rt.h"
 
 void Ispis__main(void) {
