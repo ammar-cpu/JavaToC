@@ -3,9 +3,15 @@ package rs.raf.darmar;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.Token;
 
+import rs.raf.darmar.ast.AstPrinter;
+import rs.raf.darmar.ast.Program;
+import rs.raf.darmar.codegen.CGenerator;
+
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 public class Main {
 
@@ -48,10 +54,71 @@ public class Main {
             return;
         }
 
-        // TODO: parser -> AstBuilder -> semantika (3 prolaza) -> CGenerator
-        // TODO: --ast ispisuje AST, --run poziva gcc i pokrece program
-        System.err.println("darmar: prevodjenje jos nije implementirano");
+        Program program = analyze(source, input);
+        if (ast) {
+            System.out.print(program.accept(new AstPrinter()));
+            return;
+        }
+
+        String c = new CGenerator().generate(program);
+        try {
+            Files.writeString(Path.of(output), c);
+        } catch (IOException e) {
+            System.err.println("darmar: ne mogu da upisem " + output);
+            System.exit(2);
+        }
+
+        if (run) {
+            System.exit(compileAndRun(output));
+        }
+    }
+
+    // TODO (spajanje): parser -> AstBuilder -> semantika (3 prolaza).
+    // Greske se prijavljuju kao CompileError i prevodilac izlazi sa kodom != 0.
+    private static Program analyze(String source, String file) {
+        System.err.println("darmar: parser i semantika jos nisu spojeni");
         System.exit(1);
+        return null;
+    }
+
+    // --run: gcc sa istim opcijama kao scripts/run_tests.sh, pa pokretanje.
+    // Runtime se trazi u runtime/ pored darmar.jar-a (target/..), ili u tekucem direktorijumu.
+    private static int compileAndRun(String cFile) {
+        Path runtime = findRuntime();
+        Path exe = Path.of(cFile.replaceAll("\\.c$", "") + (isWindows() ? ".exe" : ""));
+        try {
+            int gcc = new ProcessBuilder("gcc", "-std=c11", "-fwrapv", "-O2",
+                    "-I" + runtime, cFile, runtime.resolve("darmar_rt.c").toString(),
+                    "-o", exe.toString())
+                    .inheritIO().start().waitFor();
+            if (gcc != 0) {
+                System.err.println("darmar: gcc nije preveo " + cFile);
+                return 1;
+            }
+            return new ProcessBuilder(List.of(exe.toAbsolutePath().toString()))
+                    .inheritIO().start().waitFor();
+        } catch (IOException e) {
+            System.err.println("darmar: ne mogu da pokrenem gcc ili program: " + e.getMessage());
+            return 2;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return 2;
+        }
+    }
+
+    private static Path findRuntime() {
+        try {
+            Path jar = Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            Path candidate = jar.getParent().getParent().resolve("runtime");
+            if (Files.isRegularFile(candidate.resolve("darmar_rt.c"))) return candidate;
+        } catch (Exception ignored) {
+            // pada se na tekuci direktorijum
+        }
+        return Path.of("runtime");
+    }
+
+    private static boolean isWindows() {
+        return File.separatorChar == '\\';
     }
 
     private static void printTokens(String source) {
