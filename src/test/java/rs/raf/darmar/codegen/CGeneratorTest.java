@@ -155,7 +155,256 @@ class CGeneratorTest {
                 println(tekst("tab\t, \"navodnici\" i \\"))));
     }
 
+    // ---------- grupa 2: if, while, for, break, continue ----------
+
+    @Test
+    void ifElse() throws Exception {
+        // int n = 7; if (n % 2 == 0) println("paran"); else println("neparan");
+        VarInfo n = lokalna("n", Type.INT);
+        assertEquals("neparan\n", izvrsi(
+                dekl(n, ceo(7)),
+                new IfStmt(1, 1, bin("==", bin("%", ime(n), ceo(2), Type.INT), ceo(0), Type.BOOLEAN),
+                        println(tekst("paran")), println(tekst("neparan")))));
+    }
+
+    @Test
+    void elseIf() throws Exception {
+        // if (n > 10) println("veliki"); else if (n > 5) println("srednji"); else println("mali");
+        VarInfo n = lokalna("n", Type.INT);
+        assertEquals("srednji\n", izvrsi(
+                dekl(n, ceo(7)),
+                new IfStmt(1, 1, bin(">", ime(n), ceo(10), Type.BOOLEAN), println(tekst("veliki")),
+                        new IfStmt(1, 1, bin(">", ime(n), ceo(5), Type.BOOLEAN), println(tekst("srednji")),
+                                println(tekst("mali"))))));
+    }
+
+    @Test
+    void whilePetlja() throws Exception {
+        // int i = 0; int suma = 0; while (i < 10) { suma += i; i++; } println(suma);
+        VarInfo i = lokalna("i", Type.INT);
+        VarInfo suma = lokalna("suma", Type.INT);
+        assertEquals("45\n", izvrsi(
+                dekl(i, ceo(0)),
+                dekl(suma, ceo(0)),
+                new WhileStmt(1, 1, bin("<", ime(i), ceo(10), Type.BOOLEAN), blok(
+                        dodela(ime(suma), "+=", ime(i)),
+                        incDec(ime(i), "++"))),
+                println(ime(suma))));
+    }
+
+    @Test
+    void forPetlja() throws Exception {
+        // for (int j = 0; j < 5; j++) { print(j); print(" "); } println();
+        VarInfo j = lokalna("j", Type.INT);
+        assertEquals("0 1 2 3 4 \n", izvrsi(
+                new ForStmt(1, 1, dekl(j, ceo(0)), bin("<", ime(j), ceo(5), Type.BOOLEAN), incDec(ime(j), "++"),
+                        blok(print(ime(j)), print(tekst(" ")))),
+                println(null)));
+    }
+
+    @Test
+    void breakIContinue() throws Exception {
+        // int k = 0; for (; k < 100; k++) { if (k == 3) continue; if (k == 6) break; print(k); } println(); println(k);
+        VarInfo k = lokalna("k", Type.INT);
+        assertEquals("01245\n6\n", izvrsi(
+                dekl(k, ceo(0)),
+                new ForStmt(1, 1, null, bin("<", ime(k), ceo(100), Type.BOOLEAN), incDec(ime(k), "++"), blok(
+                        new IfStmt(1, 1, bin("==", ime(k), ceo(3), Type.BOOLEAN), new ContinueStmt(1, 1), null),
+                        new IfStmt(1, 1, bin("==", ime(k), ceo(6), Type.BOOLEAN), new BreakStmt(1, 1), null),
+                        print(ime(k)))),
+                println(null),
+                println(ime(k))));
+    }
+
+    @Test
+    void whileTrueSaBreak() throws Exception {
+        // int x = 0; while (true) { x += 7; if (x > 30) break; } println(x);
+        VarInfo x = lokalna("x", Type.INT);
+        assertEquals("35\n", izvrsi(
+                dekl(x, ceo(0)),
+                new WhileStmt(1, 1, logicki(true), blok(
+                        dodela(ime(x), "+=", ceo(7)),
+                        new IfStmt(1, 1, bin(">", ime(x), ceo(30), Type.BOOLEAN), new BreakStmt(1, 1), null))),
+                println(ime(x))));
+    }
+
+    @Test
+    void kratkoSpajanje() throws Exception {
+        // int z = 0; if (z != 0 && 10 / z == 1) println("ne sme"); if (z == 0 || 10 / z == 1) println("ili");
+        // bez kratkog spajanja program bi pao na deljenju nulom
+        VarInfo z = lokalna("z", Type.INT);
+        assertEquals("ili\n", izvrsi(
+                dekl(z, ceo(0)),
+                new IfStmt(1, 1, bin("&&", bin("!=", ime(z), ceo(0), Type.BOOLEAN),
+                        bin("==", bin("/", ceo(10), ime(z), Type.INT), ceo(1), Type.BOOLEAN), Type.BOOLEAN),
+                        println(tekst("ne sme")), null),
+                new IfStmt(1, 1, bin("||", bin("==", ime(z), ceo(0), Type.BOOLEAN),
+                        bin("==", bin("/", ceo(10), ime(z), Type.INT), ceo(1), Type.BOOLEAN), Type.BOOLEAN),
+                        println(tekst("ili")), null)));
+    }
+
+    // ---------- grupa 3: staticke metode ----------
+
+    @Test
+    void rekurzija() throws Exception {
+        // static int faktorijel(int n) { if (n <= 1) return 1; return n * faktorijel(n - 1); }
+        // main: println(faktorijel(10));
+        ClassInfo k = klasaInfo("Staticke");
+        VarInfo n = parametar("n", Type.INT);
+        MethodDecl fakt = metoda(k, "faktorijel", Type.INT, List.of(n));
+        fakt.body.stmts.add(new IfStmt(1, 1, bin("<=", ime(n), ceo(1), Type.BOOLEAN), vrati(ceo(1)), null));
+        fakt.body.stmts.add(vrati(bin("*", ime(n), poziv(fakt, bin("-", ime(n), ceo(1), Type.INT)), Type.INT)));
+        MethodDecl main = mainMetoda(k, println(poziv(fakt, ceo(10))));
+        assertEquals("3628800\n", izvrsiProgram(klasa(k, main, fakt)));
+    }
+
+    @Test
+    void voidMetodaIReturnIzPetlje() throws Exception {
+        // static void pozdrav(int puta) { for (int i = 0; i < puta; i++) { if (i == 2) return; println("zdravo " + i); } }
+        ClassInfo k = klasaInfo("Staticke");
+        VarInfo puta = parametar("puta", Type.INT);
+        VarInfo i = lokalna("i", Type.INT);
+        MethodDecl pozdrav = metoda(k, "pozdrav", Type.VOID, List.of(puta));
+        pozdrav.body.stmts.add(new ForStmt(1, 1, dekl(i, ceo(0)), bin("<", ime(i), ime(puta), Type.BOOLEAN),
+                incDec(ime(i), "++"), blok(
+                new IfStmt(1, 1, bin("==", ime(i), ceo(2), Type.BOOLEAN), vrati(null), null),
+                println(spoj(tekst("zdravo "), ime(i))))));
+        MethodDecl main = mainMetoda(k, new ExprStmt(1, 1, poziv(pozdrav, ceo(3))));
+        assertEquals("zdravo 0\nzdravo 1\n", izvrsiProgram(klasa(k, main, pozdrav)));
+    }
+
+    @Test
+    void povratniDoubleIImplicitnaKonverzija() throws Exception {
+        // static double prosek(int a, int b) { return (a + b) / 2.0; }   main: println(prosek(1, 2));
+        ClassInfo k = klasaInfo("Staticke");
+        VarInfo a = parametar("a", Type.INT);
+        VarInfo b = parametar("b", Type.INT);
+        MethodDecl prosek = metoda(k, "prosek", Type.DOUBLE, List.of(a, b));
+        prosek.body.stmts.add(vrati(bin("/", uDouble(bin("+", ime(a), ime(b), Type.INT)), realan(2.0), Type.DOUBLE)));
+        MethodDecl main = mainMetoda(k, println(poziv(prosek, ceo(1), ceo(2))));
+        assertEquals("1.5\n", izvrsiProgram(klasa(k, main, prosek)));
+    }
+
+    @Test
+    void pozivMetodeDrugeKlase() throws Exception {
+        // class Pomocna { static int dupliraj(int x) { return 2 * x; } }   main: println(Pomocna.dupliraj(21));
+        ClassInfo glavna = klasaInfo("Glavna");
+        ClassInfo pomocna = klasaInfo("Pomocna");
+        VarInfo x = parametar("x", Type.INT);
+        MethodDecl dupliraj = metoda(pomocna, "dupliraj", Type.INT, List.of(x));
+        dupliraj.body.stmts.add(vrati(bin("*", ceo(2), ime(x), Type.INT)));
+        Name meta = new Name(1, 1, "Pomocna");
+        meta.kind = Name.Kind.CLASS;
+        meta.cls = pomocna;
+        MethodCall c = poziv(dupliraj, ceo(21));
+        MethodCall preko = new MethodCall(1, 1, meta, false, "dupliraj", c.args);
+        preko.kind = MethodCall.Kind.DIRECT;
+        preko.method = dupliraj.info;
+        preko.type = Type.INT;
+        MethodDecl main = mainMetoda(glavna, println(preko));
+        assertEquals("42\n", izvrsiProgram(klasa(glavna, main), klasa(pomocna, dupliraj)));
+    }
+
+    // ---------- redosled izracunavanja sleva nadesno ----------
+
+    @Test
+    void redosledOperanada() throws Exception {
+        // static int f() { print("f"); return 1; }  static int g() { print("g"); return 2; }
+        // main: println(f() + g());   Java: prvo f, pa g, pa ispis zbira
+        ClassInfo k = klasaInfo("Redosled");
+        MethodDecl f = metoda(k, "f", Type.INT, List.of());
+        f.body.stmts.add(print(tekst("f")));
+        f.body.stmts.add(vrati(ceo(1)));
+        MethodDecl g = metoda(k, "g", Type.INT, List.of());
+        g.body.stmts.add(print(tekst("g")));
+        g.body.stmts.add(vrati(ceo(2)));
+        MethodDecl main = mainMetoda(k, println(bin("+", poziv(f), poziv(g), Type.INT)));
+        assertEquals("fg3\n", izvrsiProgram(klasa(k, main, f, g)));
+    }
+
+    @Test
+    void redosledUSpajanju() throws Exception {
+        // main: println("x = " + f());   Java prvo izracuna ceo string, pa f ispisuje pre "x = "
+        ClassInfo k = klasaInfo("Redosled");
+        MethodDecl f = metoda(k, "f", Type.INT, List.of());
+        f.body.stmts.add(print(tekst("f")));
+        f.body.stmts.add(vrati(ceo(1)));
+        MethodDecl main = mainMetoda(k, println(spoj(tekst("x = "), poziv(f))));
+        assertEquals("fx = 1\n", izvrsiProgram(klasa(k, main, f)));
+    }
+
     // ---------- pomocne metode: prave cvorove vec popunjene kao posle semantike ----------
+
+    private static VarInfo parametar(String ime, Type tip) {
+        return new VarInfo(ime, tip, true, null);
+    }
+
+    private static Block blok(Stmt... naredbe) {
+        return new Block(1, 1, new ArrayList<>(Arrays.asList(naredbe)));
+    }
+
+    private static ReturnStmt vrati(Expr vrednost) {
+        return new ReturnStmt(1, 1, vrednost);
+    }
+
+    // "tekst" + izraz, kao u argumentu ispisa
+    private static Binary spoj(Expr l, Expr r) {
+        return bin("+", l, r, Type.STRING);
+    }
+
+    private static ClassInfo klasaInfo(String ime) {
+        return new ClassInfo(ime, null);
+    }
+
+    // static metoda sa praznim telom; naredbe se dodaju u body.stmts (zbog rekurzije)
+    private static MethodDecl metoda(ClassInfo vlasnik, String ime, Type povratni, List<VarInfo> parametri) {
+        List<Param> ps = new ArrayList<>();
+        List<Type> tipovi = new ArrayList<>();
+        for (VarInfo v : parametri) {
+            TypeNode t = new TypeNode(1, 1, v.type.toString());
+            t.resolved = v.type;
+            Param p = new Param(1, 1, t, v.name);
+            p.info = v;
+            ps.add(p);
+            tipovi.add(v.type);
+        }
+        TypeNode rt = new TypeNode(1, 1, povratni.toString());
+        rt.resolved = povratni;
+        MethodDecl m = new MethodDecl(1, 1, EnumSet.of(Modifier.STATIC), rt, ime, ps, blok());
+        m.info = new MethodInfo(ime, vlasnik, tipovi, povratni, true, false, false, m);
+        vlasnik.methods.add(m.info);
+        return m;
+    }
+
+    private static MethodDecl mainMetoda(ClassInfo vlasnik, Stmt... naredbe) {
+        TypeNode rt = new TypeNode(1, 1, "void");
+        rt.resolved = Type.VOID;
+        MethodDecl m = new MethodDecl(1, 1, EnumSet.of(Modifier.PUBLIC, Modifier.STATIC), rt, "main",
+                List.of(new Param(1, 1, new TypeNode(1, 1, "String[]"), "args")), blok(naredbe));
+        m.info = new MethodInfo("main", vlasnik, List.of(), Type.VOID, true, false, false, m);
+        vlasnik.methods.add(m.info);
+        return m;
+    }
+
+    // poziv staticke metode iz iste klase: ime(args)
+    private static MethodCall poziv(MethodDecl m, Expr... args) {
+        MethodCall c = new MethodCall(1, 1, null, false, m.name, Arrays.asList(args));
+        c.kind = MethodCall.Kind.DIRECT;
+        c.method = m.info;
+        c.type = m.info.returnType;
+        return c;
+    }
+
+    private static ClassDecl klasa(ClassInfo info, MethodDecl... metode) {
+        ClassDecl c = new ClassDecl(1, 1, info.name, null,
+                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(Arrays.asList(metode)));
+        c.info = info;
+        return c;
+    }
+
+    private static String izvrsiProgram(ClassDecl... klase) throws Exception {
+        return pokreni(new CGenerator().generate(new Program(1, 1, "Test.java", Arrays.asList(klase))));
+    }
 
     private static VarInfo lokalna(String ime, Type tip) {
         return new VarInfo(ime, tip, false, null);
@@ -187,7 +436,7 @@ class CGeneratorTest {
 
     private static Name ime(VarInfo v) {
         Name e = new Name(1, 1, v.name);
-        e.kind = Name.Kind.LOCAL;
+        e.kind = v.isParam ? Name.Kind.PARAM : Name.Kind.LOCAL;
         e.var = v;
         e.type = v.type;
         return e;
@@ -255,7 +504,7 @@ class CGeneratorTest {
         MethodDecl main = new MethodDecl(1, 1, EnumSet.of(Modifier.PUBLIC, Modifier.STATIC),
                 new TypeNode(1, 1, "void"), "main",
                 List.of(new Param(1, 1, new TypeNode(1, 1, "String[]"), "args")),
-                new Block(1, 1, Arrays.asList(naredbe)));
+                blok(naredbe));
         ClassDecl klasa = new ClassDecl(1, 1, "Test", null,
                 new ArrayList<>(), new ArrayList<>(), new ArrayList<>(List.of(main)));
         ClassInfo info = new ClassInfo("Test", klasa);
