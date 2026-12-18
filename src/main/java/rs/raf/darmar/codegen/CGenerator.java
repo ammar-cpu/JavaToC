@@ -4,6 +4,7 @@ import rs.raf.darmar.ast.*;
 import rs.raf.darmar.semantic.*;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -32,6 +33,9 @@ public class CGenerator implements AstVisitor<String> {
     private List<String> temps;
     private int tempCounter;
 
+    // Metode koje neka potklasa redefinise; poziv takve metode mora preko vtable-a
+    private final Set<MethodInfo> overridden = new HashSet<>();
+
     public String generate(Program program) {
         return program.accept(this);
     }
@@ -44,10 +48,14 @@ public class CGenerator implements AstVisitor<String> {
             case BOOLEAN -> "int";
             case STRING -> "const char*";
             case VOID -> "void";
-            default -> throw new UnsupportedOperationException(
-                    "Nepodrzan tip: " + t.kind
-            );
+            case CLASS -> className(t.cls) + "*";
+            case NULL -> "void*";
         };
+    }
+
+    // Ime struct-a u C-u je ime klase (typedef struct Brojac Brojac;)
+    private String className(ClassInfo c) {
+        return cName(c.name);
     }
 
     // FUNKCIJA ZA ISPIS
@@ -77,7 +85,7 @@ public class CGenerator implements AstVisitor<String> {
     // Sva imena funkcija idu kroz ovu metodu, pa je overloading (dodavanje tipova
     // parametara u ime) kasnije izmena na jednom mestu.
     private String methodName(MethodInfo m) {
-        return m.owner.name + "__" + m.name;
+        return className(m.owner) + "__" + m.name;
     }
 
     // IMPLICITNA KONVERZIJA
@@ -273,11 +281,33 @@ public class CGenerator implements AstVisitor<String> {
     public String visit(Program n) {
         StringBuilder sb = new StringBuilder();
 
+        overridden.clear();
+        for (ClassDecl c : n.classes) {
+            for (MethodInfo m : c.info.methods) {
+                if (m.overrides != null) overridden.add(m.overrides);
+            }
+        }
+
         sb.append("#include \"darmar_rt.h\"\n\n");
 
-        // Prototipovi svih metoda, pa redosled definicija nije bitan
+        // typedef za sve klase, pa struct-ovi mogu da pokazuju jedni na druge
+        for (ClassDecl c : n.classes) {
+            String name = className(c.info);
+            sb.append("typedef struct ").append(name).append(" ").append(name).append(";\n");
+        }
+        sb.append("\n");
+
+        for (ClassDecl c : n.classes) {
+            sb.append(structDecl(c)).append("\n");
+        }
+
+        // Prototipovi svih funkcija, pa redosled definicija nije bitan
         // (main poziva metodu ispod sebe, jedna klasa poziva drugu)
         for (ClassDecl c : n.classes) {
+            for (ConstructorDecl k : constructorsOf(c)) {
+                sb.append(initSignature(c, k)).append(";\n");
+                sb.append(newSignature(c, k)).append(";\n");
+            }
             for (MethodDecl m : c.methods) {
                 sb.append(signature(m)).append(";\n");
             }
@@ -313,10 +343,76 @@ public class CGenerator implements AstVisitor<String> {
         throw new IllegalStateException("Program nema metodu main");
     }
 
+    // ---------------------------------------------------------------------
+    // KLASE
+    // class Brojac { int vrednost; }  ->  struct Brojac { int32_t vrednost; };
+    // Konstruktor se deli na Brojac__init (inicijalizatori polja, pa telo) i
+    // Brojac__new (darmar_new + init). darmar_new je calloc, pa polja bez
+    // inicijalizatora vec imaju 0 / 0.0 / false / NULL, kao u Javi.
+    // ---------------------------------------------------------------------
+
+    private String structDecl(ClassDecl c) {
+        if (c.superName != null) {
+            // TODO: nasledjivanje - polja roditelja na pocetku struct-a, vtable
+            throw new UnsupportedOperationException("TODO: nasledjivanje (" + c.name + ")");
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("struct ").append(className(c.info)).append(" {\n");
+        if (c.fields.isEmpty()) {
+            // prazan struct nije dozvoljen u standardnom C-u
+            sb.append(INDENT).append("char darmar_prazno;\n");
+        }
+        for (FieldDecl f : c.fields) {
+            sb.append(INDENT).append(cType(fieldType(f))).append(" ")
+                    .append(cName(f.name)).append(";\n");
+        }
+        return sb.append("};\n").toString();
+    }
+
+    private static Type fieldType(FieldDecl f) {
+        return f.info != null ? f.info.type : f.type.resolved;
+    }
+
+    // Semantika dodaje podrazumevani konstruktor; ako ga nema (npr. AST napravljen
+    // rucno), generator pravi isti: bez parametara, praznog tela.
+    private static List<ConstructorDecl> constructorsOf(ClassDecl c) {
+        if (!c.constructors.isEmpty()) {
+            if (c.constructors.size() > 1) {
+                // TODO: overloading konstruktora - tipovi parametara u ime (__init__int)
+                throw new UnsupportedOperationException(
+                        "TODO: vise konstruktora u klasi " + c.name);
+            }
+            return c.constructors;
+        }
+        return List.of(new ConstructorDecl(c.line, c.column, Set.of(), c.name, List.of(),
+                null, new Block(c.line, c.column, List.of()), true));
+    }
+
+    private String params(List<Param> ps) {
+        List<String> out = new ArrayList<>();
+        for (Param p : ps) out.add(p.accept(this));
+        return String.join(", ", out);
+    }
+
+    private String initSignature(ClassDecl c, ConstructorDecl k) {
+        String self = className(c.info) + "* this";
+        return "void " + className(c.info) + "__init(" + self
+                + (k.params.isEmpty() ? "" : ", " + params(k.params)) + ")";
+    }
+
+    private String newSignature(ClassDecl c, ConstructorDecl k) {
+        String name = className(c.info);
+        return name + "* " + name + "__new(" + (k.params.isEmpty() ? "void" : params(k.params)) + ")";
+    }
+
     // CLASS
     @Override
     public String visit(ClassDecl n) {
         StringBuilder sb = new StringBuilder();
+
+        for (ConstructorDecl k : constructorsOf(n)) {
+            sb.append(constructor(n, k)).append("\n");
+        }
 
         for (MethodDecl m : n.methods) {
             sb.append(m.accept(this));
@@ -331,20 +427,19 @@ public class CGenerator implements AstVisitor<String> {
     private String signature(MethodDecl m) {
         StringBuilder sb = new StringBuilder();
         sb.append(cType(m.info.returnType)).append(" ").append(methodName(m.info)).append("(");
-        if (isMain(m) || m.params.isEmpty()) {
-            sb.append("void");
-        } else {
-            for (int i = 0; i < m.params.size(); i++) {
-                if (i > 0) sb.append(", ");
-                sb.append(m.params.get(i).accept(this));
-            }
+        List<String> ps = new ArrayList<>();
+        if (!m.info.isStatic) {
+            ps.add(className(m.info.owner) + "* this");     // instance metoda dobija this
         }
+        if (!isMain(m)) {
+            for (Param p : m.params) ps.add(p.accept(this));
+        }
+        sb.append(ps.isEmpty() ? "void" : String.join(", ", ps));
         return sb.append(")").toString();
     }
 
     @Override
     public String visit(MethodDecl n) {
-        // TODO: instance metode dobijaju prvi parametar this (objekti)
         return signature(n) + " " + functionBody(() -> n.body.accept(this));
     }
 
@@ -394,13 +489,42 @@ public class CGenerator implements AstVisitor<String> {
         return sb.toString();
     }
 
-    // TODO: kad cilj bude polje (p.x = f()), objekat p mora da se izracuna pre f()
+    // Kad je cilj polje, a vrednost ima bocni efekat, Java prvo izracuna objekat,
+    // a kod += i -= procita i staru vrednost polja, pa tek onda vrednost s desne strane:
+    //     b.vrednost += b.pomeri();  ->  (darmar_t1 = b->vrednost,
+    //                                     b->vrednost = darmar_t1 + Brojac__pomeri(b));
+    // Sve je jedan izraz sa zarez-operatorom, pa radi i u zaglavlju for petlje.
     @Override
     public String visit(AssignStmt n) {
-        return n.target.accept(this)
-                + " " + n.op + " "
-                + unwrap(n.value)
-                + ";\n";
+        boolean field = n.target instanceof FieldAccess
+                || (n.target instanceof Name nm && nm.kind == Name.Kind.FIELD);
+        if (!field || !hasSideEffects(n.value)) {
+            return n.target.accept(this) + " " + n.op + " " + unwrap(n.value) + ";\n";
+        }
+
+        List<String> prefix = new ArrayList<>();
+        String lhs;
+        if (n.target instanceof FieldAccess fa) {
+            String obj = expr(fa.target);
+            if (!isStable(fa.target)) {
+                String t = newTemp(effectiveType(fa.target));
+                prefix.add(t + " = " + obj);
+                obj = t;
+            }
+            lhs = obj + "->" + cName(fa.field.name);
+        } else {
+            lhs = n.target.accept(this);
+        }
+
+        if (n.op.equals("=")) {
+            prefix.add(lhs + " = " + unwrap(n.value));
+        } else {
+            String old = newTemp(n.target.type);
+            prefix.add(old + " = " + lhs);
+            String op = n.op.substring(0, 1);            // "+=" -> "+"
+            prefix.add(lhs + " = " + old + " " + op + " " + expr(n.value));
+        }
+        return (prefix.size() == 1 ? prefix.get(0) : "(" + String.join(", ", prefix) + ")") + ";\n";
     }
 
     @Override
@@ -505,8 +629,7 @@ public class CGenerator implements AstVisitor<String> {
     @Override
     public String visit(Name n) {
         if (n.kind == Name.Kind.FIELD) {
-            // TODO: this->polje (objekti)
-            throw new UnsupportedOperationException("TODO: polje " + n.name);
+            return "this->" + cName(n.field.name);      // polje bez objekta unutar klase
         }
         return cName(n.name);
     }
@@ -555,12 +678,38 @@ public class CGenerator implements AstVisitor<String> {
             case PRINTLN -> n.args.isEmpty() ? "darmar_println()" : print(n.args.get(0), true);
             case DIRECT -> {
                 if (n.method.isStatic) yield staticCall(n);
-                // TODO: private instance metode i super.m() (objekti)
-                throw new UnsupportedOperationException("TODO: DIRECT poziv instance metode");
+                if (n.onSuper) {
+                    // TODO: super.m() - Roditelj__m((Roditelj*)this, ...)
+                    throw new UnsupportedOperationException("TODO: super." + n.name + "()");
+                }
+                yield instanceCall(n);                   // private instance metoda
             }
-            // TODO: poziv preko vtable-a (objekti)
-            case VIRTUAL -> throw new UnsupportedOperationException("TODO: VIRTUAL poziv");
+            case VIRTUAL -> {
+                if (overridden.contains(n.method)) {
+                    // TODO: poziv preko vtable-a
+                    throw new UnsupportedOperationException(
+                            "TODO: vtable poziv " + n.method);
+                }
+                // niko je ne redefinise, pa je direktan poziv isti kao virtuelni
+                yield instanceCall(n);
+            }
         };
+    }
+
+    // b.dohvati(x) -> Brojac__dohvati(b, x); dohvati(x) unutar klase -> Brojac__dohvati(this, x).
+    // Objekat se izracunava pre argumenata, kao u Javi.
+    private String instanceCall(MethodCall n) {
+        Expr target = n.target != null ? n.target : implicitThis(n);
+        List<Expr> operands = new ArrayList<>();
+        operands.add(target);
+        operands.addAll(n.args);
+        List<String> prefix = new ArrayList<>();
+        List<String> codes = ordered(operands, prefix, true);
+        return withPrefix(prefix, methodName(n.method) + "(" + String.join(", ", codes) + ")");
+    }
+
+    private static ThisExpr implicitThis(Node at) {
+        return new ThisExpr(at.line, at.column);
     }
 
     // f(a, b), Klasa.f(a, b), izraz.f(a, b) za staticku f.
@@ -630,33 +779,71 @@ public class CGenerator implements AstVisitor<String> {
     // OBJEKTI - SLEDECI KORAK (strukture, konstruktori, vtable)
     // ---------------------------------------------------------------------
 
-    @Override
-    public String visit(FieldDecl n) {
-        throw new UnsupportedOperationException("TODO");
+    // Brojac__init: inicijalizatori polja redom deklaracije, pa telo konstruktora.
+    // Brojac__new: alokacija, init, vraca pokazivac.
+    private String constructor(ClassDecl c, ConstructorDecl k) {
+        if (k.superCall != null) {
+            // TODO: nasledjivanje - prvo Roditelj__init((Roditelj*)this, ...)
+            throw new UnsupportedOperationException("TODO: super(...) u " + c.name);
+        }
+        String init = initSignature(c, k) + " " + functionBody(() -> {
+            StringBuilder sb = new StringBuilder("{\n");
+            for (FieldDecl f : c.fields) {
+                if (f.init != null) sb.append(indent(f.accept(this)));
+            }
+            for (Stmt st : k.body.stmts) {
+                sb.append(indent(st.accept(this)));
+            }
+            return sb.append("}\n").toString();
+        });
+
+        String name = className(c.info);
+        List<String> args = new ArrayList<>();
+        args.add("this");
+        for (Param p : k.params) args.add(cName(p.name));
+        String alloc = newSignature(c, k) + " {\n"
+                + INDENT + name + "* this = darmar_new(sizeof(" + name + "));\n"
+                + INDENT + name + "__init(" + String.join(", ", args) + ");\n"
+                + INDENT + "return this;\n"
+                + "}\n";
+        return init + "\n" + alloc;
     }
 
+    // Inicijalizator polja, unutar Klasa__init
+    @Override
+    public String visit(FieldDecl n) {
+        return "this->" + cName(n.name) + " = " + unwrap(n.init) + ";\n";
+    }
+
+    // Konstruktori se generisu preko constructor(ClassDecl, ConstructorDecl),
+    // jer im treba klasa (polja, ime struct-a)
     @Override
     public String visit(ConstructorDecl n) {
-        throw new UnsupportedOperationException("TODO");
+        throw new IllegalStateException("Konstruktor se generise iz ClassDecl");
     }
 
     @Override
     public String visit(SuperCtorCall n) {
-        throw new UnsupportedOperationException("TODO");
+        // TODO: nasledjivanje
+        throw new UnsupportedOperationException("TODO: super(...)");
     }
 
     @Override
     public String visit(ThisExpr n) {
-        throw new UnsupportedOperationException("TODO");
+        return "this";
     }
 
+    // b.vrednost -> b->vrednost
     @Override
     public String visit(FieldAccess n) {
-        throw new UnsupportedOperationException("TODO");
+        return expr(n.target) + "->" + cName(n.field.name);
     }
 
+    // new Brojac(10) -> Brojac__new(10)
     @Override
     public String visit(NewExpr n) {
-        throw new UnsupportedOperationException("TODO");
+        List<String> prefix = new ArrayList<>();
+        List<String> args = ordered(n.args, prefix, true);
+        return withPrefix(prefix, className(n.cls) + "__new(" + String.join(", ", args) + ")");
     }
 }

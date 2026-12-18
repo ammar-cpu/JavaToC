@@ -3,6 +3,7 @@ package rs.raf.darmar.codegen;
 import org.junit.jupiter.api.Test;
 import rs.raf.darmar.ast.*;
 import rs.raf.darmar.semantic.ClassInfo;
+import rs.raf.darmar.semantic.FieldInfo;
 import rs.raf.darmar.semantic.MethodInfo;
 import rs.raf.darmar.semantic.Type;
 import rs.raf.darmar.semantic.VarInfo;
@@ -333,7 +334,307 @@ class CGeneratorTest {
         assertEquals("fx = 1\n", izvrsiProgram(klasa(k, main, f)));
     }
 
+    // ---------- grupa 4: objekti bez nasledjivanja ----------
+
+    // class Brojac { int vrednost; Brojac(int pocetna) { vrednost = pocetna; }
+    //                void uvecaj() { vrednost++; } int dohvati() { return vrednost; }
+    //                int pomeri() { vrednost += 1000; return 1; } }
+    private static final class Brojac {
+        final ClassInfo info = klasaInfo("Brojac");
+        final FieldDecl vrednost = polje(info, "vrednost", Type.INT, null);
+        final VarInfo pocetna = parametar("pocetna", Type.INT);
+        final ConstructorDecl ctor = konstruktor(info, List.of(pocetna));
+        final MethodDecl uvecaj = instMetoda(info, "uvecaj", Type.VOID, List.of(), false);
+        final MethodDecl dohvati = instMetoda(info, "dohvati", Type.INT, List.of(), false);
+        final MethodDecl pomeri = instMetoda(info, "pomeri", Type.INT, List.of(), false);
+
+        Brojac() {
+            ctor.body.stmts.add(dodela(poljeIme(vrednost), "=", ime(pocetna)));
+            uvecaj.body.stmts.add(incDec(poljeIme(vrednost), "++"));
+            dohvati.body.stmts.add(vrati(poljeIme(vrednost)));
+            pomeri.body.stmts.add(dodela(poljeIme(vrednost), "+=", ceo(1000)));
+            pomeri.body.stmts.add(vrati(ceo(1)));
+        }
+
+        ClassDecl decl() {
+            return klasa(info, List.of(vrednost), List.of(ctor), uvecaj, dohvati, pomeri);
+        }
+
+        NewExpr novi(int v) {
+            return novo(info, ctor, ceo(v));
+        }
+    }
+
+    @Test
+    void objekatPoljaIMetode() throws Exception {
+        // Brojac b = new Brojac(10); b.uvecaj(); println(b.dohvati()); println(b.vrednost);
+        // Brojac isti = b; isti.uvecaj(); println(b.dohvati()); println(isti == b);
+        Brojac br = new Brojac();
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo b = lokalna("b", br.info.type);
+        VarInfo isti = lokalna("isti", br.info.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(b, br.novi(10)),
+                new ExprStmt(1, 1, pozivNa(ime(b), br.uvecaj)),
+                println(pozivNa(ime(b), br.dohvati)),
+                println(pristup(ime(b), br.vrednost)),
+                dekl(isti, ime(b)),
+                new ExprStmt(1, 1, pozivNa(ime(isti), br.uvecaj)),
+                println(pozivNa(ime(b), br.dohvati)),
+                println(bin("==", ime(isti), ime(b), Type.BOOLEAN)));
+        assertEquals("11\n11\n12\ntrue\n", izvrsiProgram(klasa(glavna, main), br.decl()));
+    }
+
+    @Test
+    void podrazumevaneVrednostiPolja() throws Exception {
+        // class Tacka { double x; boolean p; Tacka s; }   (semantika dodaje prazan konstruktor)
+        // Tacka t = new Tacka(); println(t.x); println(t.p); println(t.s == null); t.x = 7; println(t.x);
+        ClassInfo tacka = klasaInfo("Tacka");
+        FieldDecl x = polje(tacka, "x", Type.DOUBLE, null);
+        FieldDecl pp = polje(tacka, "p", Type.BOOLEAN, null);
+        FieldDecl sl = polje(tacka, "s", tacka.type, null);
+        ConstructorDecl ctor = konstruktor(tacka, List.of());
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo t = lokalna("t", tacka.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(t, novo(tacka, ctor)),
+                println(pristup(ime(t), x)),
+                println(pristup(ime(t), pp)),
+                println(bin("==", pristup(ime(t), sl), nul(), Type.BOOLEAN)),
+                dodela(pristup(ime(t), x), "=", uDouble(ceo(7))),
+                println(pristup(ime(t), x)));
+        assertEquals("0.0\nfalse\ntrue\n7.0\n",
+                izvrsiProgram(klasa(glavna, main), klasa(tacka, List.of(x, pp, sl), List.of(ctor))));
+    }
+
+    @Test
+    void inicijalizatoriPoljaPreTelaKonstruktora() throws Exception {
+        // class Racun { int stanje = 50; double kamata = 0.5; double dupla = kamata * 2;
+        //               Racun(int pocetno) { println("pre: " + stanje); stanje += pocetno; } }
+        // Racun r = new Racun(25); println(r.stanje); println(r.dupla);
+        ClassInfo racun = klasaInfo("Racun");
+        FieldDecl stanje = polje(racun, "stanje", Type.INT, ceo(50));
+        FieldDecl kamata = polje(racun, "kamata", Type.DOUBLE, realan(0.5));
+        FieldDecl dupla = polje(racun, "dupla", Type.DOUBLE,
+                bin("*", poljeIme(kamata), uDouble(ceo(2)), Type.DOUBLE));
+        VarInfo pocetno = parametar("pocetno", Type.INT);
+        ConstructorDecl ctor = konstruktor(racun, List.of(pocetno));
+        ctor.body.stmts.add(println(spoj(tekst("pre: "), poljeIme(stanje))));
+        ctor.body.stmts.add(dodela(poljeIme(stanje), "+=", ime(pocetno)));
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo r = lokalna("r", racun.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(r, novo(racun, ctor, ceo(25))),
+                println(pristup(ime(r), stanje)),
+                println(pristup(ime(r), dupla)));
+        assertEquals("pre: 50\n75\n1.0\n", izvrsiProgram(klasa(glavna, main),
+                klasa(racun, List.of(stanje, kamata, dupla), List.of(ctor))));
+    }
+
+    @Test
+    void privatnaMetodaIzKonstruktora() throws Exception {
+        // class Kutija { int v; Kutija(int p) { postavi(p); } private void postavi(int x) { v = x; } }
+        // println(new Kutija(5).v);
+        ClassInfo kutija = klasaInfo("Kutija");
+        FieldDecl v = polje(kutija, "v", Type.INT, null);
+        VarInfo p = parametar("p", Type.INT);
+        VarInfo x = parametar("x", Type.INT);
+        ConstructorDecl ctor = konstruktor(kutija, List.of(p));
+        MethodDecl postavi = instMetoda(kutija, "postavi", Type.VOID, List.of(x), true);
+        postavi.body.stmts.add(dodela(poljeIme(v), "=", ime(x)));
+        ctor.body.stmts.add(new ExprStmt(1, 1, pozivNaThis(postavi, ime(p))));
+        ClassInfo glavna = klasaInfo("Glavna");
+        MethodDecl main = mainMetoda(glavna, println(pristup(novo(kutija, ctor, ceo(5)), v)));
+        assertEquals("5\n", izvrsiProgram(klasa(glavna, main),
+                klasa(kutija, List.of(v), List.of(ctor), postavi)));
+    }
+
+    @Test
+    void staraVrednostPoljaPrePoziva() throws Exception {
+        // b.vrednost = 10; b.vrednost += b.pomeri(); println(b.vrednost);   Java: 10 + 1 = 11
+        Brojac br = new Brojac();
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo b = lokalna("b", br.info.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(b, br.novi(0)),
+                dodela(pristup(ime(b), br.vrednost), "=", ceo(10)),
+                dodela(pristup(ime(b), br.vrednost), "+=", pozivNa(ime(b), br.pomeri)),
+                println(pristup(ime(b), br.vrednost)));
+        assertEquals("11\n", izvrsiProgram(klasa(glavna, main), br.decl()));
+    }
+
+    @Test
+    void dodelaPoljuUZaglavljuFor() throws Exception {
+        // Brojac b = new Brojac(10);
+        // for (int i = 0; i < 2; b.vrednost += b.pomeri()) i++;   println(b.vrednost);   Java: 12
+        Brojac br = new Brojac();
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo b = lokalna("b", br.info.type);
+        VarInfo i = lokalna("i", Type.INT);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(b, br.novi(10)),
+                new ForStmt(1, 1, dekl(i, ceo(0)), bin("<", ime(i), ceo(2), Type.BOOLEAN),
+                        dodela(pristup(ime(b), br.vrednost), "+=", pozivNa(ime(b), br.pomeri)),
+                        incDec(ime(i), "++")),
+                println(pristup(ime(b), br.vrednost)));
+        assertEquals("12\n", izvrsiProgram(klasa(glavna, main), br.decl()));
+    }
+
+    @Test
+    void redosledPoziva() throws Exception {
+        // static Brojac napravi(int v) { print("[" + v + "]"); return new Brojac(v); }
+        // println(napravi(1).dohvati() + napravi(2).dohvati());   Java: [1][2]3
+        Brojac br = new Brojac();
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo v = parametar("v", Type.INT);
+        MethodDecl napravi = metoda(glavna, "napravi", br.info.type, List.of(v));
+        napravi.body.stmts.add(print(spoj(spoj(tekst("["), ime(v)), tekst("]"))));
+        napravi.body.stmts.add(vrati(novo(br.info, br.ctor, ime(v))));
+        MethodDecl main = mainMetoda(glavna, println(bin("+",
+                pozivNa(poziv(napravi, ceo(1)), br.dohvati),
+                pozivNa(poziv(napravi, ceo(2)), br.dohvati), Type.INT)));
+        assertEquals("[1][2]3\n", izvrsiProgram(klasa(glavna, main, napravi), br.decl()));
+    }
+
+    @Test
+    void rekurzijaKrozPolje() throws Exception {
+        // class Cvor { int v; Cvor sledeci; Cvor(int v, Cvor s) { this.v = v; sledeci = s; }
+        //              int duzina() { if (sledeci == null) return 1; return 1 + sledeci.duzina(); } }
+        // println(new Cvor(1, new Cvor(2, new Cvor(3, null))).duzina());
+        ClassInfo cvor = klasaInfo("Cvor");
+        FieldDecl v = polje(cvor, "v", Type.INT, null);
+        FieldDecl sledeci = polje(cvor, "sledeci", cvor.type, null);
+        VarInfo pv = parametar("v", Type.INT);
+        VarInfo ps = parametar("s", cvor.type);
+        ConstructorDecl ctor = konstruktor(cvor, List.of(pv, ps));
+        ctor.body.stmts.add(dodela(pristup(ovaj(cvor), v), "=", ime(pv)));
+        ctor.body.stmts.add(dodela(poljeIme(sledeci), "=", ime(ps)));
+        MethodDecl duzina = instMetoda(cvor, "duzina", Type.INT, List.of(), false);
+        duzina.body.stmts.add(new IfStmt(1, 1, bin("==", poljeIme(sledeci), nul(), Type.BOOLEAN),
+                vrati(ceo(1)), null));
+        duzina.body.stmts.add(vrati(bin("+", ceo(1), pozivNa(poljeIme(sledeci), duzina), Type.INT)));
+        ClassInfo glavna = klasaInfo("Glavna");
+        NewExpr lista = novo(cvor, ctor, ceo(1), novo(cvor, ctor, ceo(2), novo(cvor, ctor, ceo(3), uKlasu(nul(), cvor))));
+        MethodDecl main = mainMetoda(glavna, println(pozivNa(lista, duzina)));
+        assertEquals("3\n", izvrsiProgram(klasa(glavna, main),
+                klasa(cvor, List.of(v, sledeci), List.of(ctor), duzina)));
+    }
+
     // ---------- pomocne metode: prave cvorove vec popunjene kao posle semantike ----------
+
+    private static FieldDecl polje(ClassInfo vlasnik, String ime, Type tip, Expr init) {
+        TypeNode t = new TypeNode(1, 1, tip.toString());
+        t.resolved = tip;
+        FieldDecl f = new FieldDecl(1, 1, EnumSet.noneOf(Modifier.class), t, ime, init);
+        f.info = new FieldInfo(ime, tip, vlasnik, false, f);
+        vlasnik.fields.put(ime, f.info);
+        return f;
+    }
+
+    // samo ime polja unutar klase: vrednost (znaci this.vrednost)
+    private static Name poljeIme(FieldDecl f) {
+        Name e = new Name(1, 1, f.name);
+        e.kind = Name.Kind.FIELD;
+        e.field = f.info;
+        e.type = f.info.type;
+        return e;
+    }
+
+    private static FieldAccess pristup(Expr objekat, FieldDecl f) {
+        FieldAccess e = new FieldAccess(1, 1, objekat, f.name);
+        e.field = f.info;
+        e.type = f.info.type;
+        return e;
+    }
+
+    private static ThisExpr ovaj(ClassInfo k) {
+        ThisExpr e = new ThisExpr(1, 1);
+        e.type = k.type;
+        return e;
+    }
+
+    private static NullLit nul() {
+        NullLit e = new NullLit(1, 1);
+        e.type = Type.NULL;
+        return e;
+    }
+
+    private static <T extends Expr> T uKlasu(T e, ClassInfo k) {
+        e.implicitTo = k.type;
+        return e;
+    }
+
+    private static ConstructorDecl konstruktor(ClassInfo vlasnik, List<VarInfo> parametri) {
+        ConstructorDecl c = new ConstructorDecl(1, 1, EnumSet.noneOf(Modifier.class), vlasnik.name,
+                parametriOd(parametri), null, blok(), false);
+        c.info = new MethodInfo(vlasnik.name, vlasnik, tipoviOd(parametri), Type.VOID, false, false, true, c);
+        vlasnik.constructors.add(c.info);
+        return c;
+    }
+
+    private static MethodDecl instMetoda(ClassInfo vlasnik, String ime, Type povratni,
+                                         List<VarInfo> parametri, boolean privatna) {
+        TypeNode rt = new TypeNode(1, 1, povratni.toString());
+        rt.resolved = povratni;
+        MethodDecl m = new MethodDecl(1, 1,
+                privatna ? EnumSet.of(Modifier.PRIVATE) : EnumSet.noneOf(Modifier.class),
+                rt, ime, parametriOd(parametri), blok());
+        m.info = new MethodInfo(ime, vlasnik, tipoviOd(parametri), povratni, false, privatna, false, m);
+        vlasnik.methods.add(m.info);
+        return m;
+    }
+
+    // objekat.metoda(args): private ide direktno, ostale preko vtable-a (VIRTUAL)
+    private static MethodCall pozivNa(Expr objekat, MethodDecl m, Expr... args) {
+        MethodCall c = new MethodCall(1, 1, objekat, false, m.name, Arrays.asList(args));
+        c.kind = m.info.isPrivate ? MethodCall.Kind.DIRECT : MethodCall.Kind.VIRTUAL;
+        c.method = m.info;
+        c.type = m.info.returnType;
+        return c;
+    }
+
+    // metoda(args) unutar klase, bez objekta (znaci this.metoda)
+    private static MethodCall pozivNaThis(MethodDecl m, Expr... args) {
+        MethodCall c = new MethodCall(1, 1, null, false, m.name, Arrays.asList(args));
+        c.kind = m.info.isPrivate ? MethodCall.Kind.DIRECT : MethodCall.Kind.VIRTUAL;
+        c.method = m.info;
+        c.type = m.info.returnType;
+        return c;
+    }
+
+    private static NewExpr novo(ClassInfo k, ConstructorDecl ctor, Expr... args) {
+        NewExpr e = new NewExpr(1, 1, k.name, Arrays.asList(args));
+        e.cls = k;
+        e.ctor = ctor.info;
+        e.type = k.type;
+        return e;
+    }
+
+    private static ClassDecl klasa(ClassInfo info, List<FieldDecl> polja, List<ConstructorDecl> konstruktori,
+                                   MethodDecl... metode) {
+        ClassDecl c = new ClassDecl(1, 1, info.name, null, new ArrayList<>(polja),
+                new ArrayList<>(konstruktori), new ArrayList<>(Arrays.asList(metode)));
+        c.info = info;
+        return c;
+    }
+
+    private static List<Param> parametriOd(List<VarInfo> parametri) {
+        List<Param> ps = new ArrayList<>();
+        for (VarInfo v : parametri) {
+            TypeNode t = new TypeNode(1, 1, v.type.toString());
+            t.resolved = v.type;
+            Param p = new Param(1, 1, t, v.name);
+            p.info = v;
+            ps.add(p);
+        }
+        return ps;
+    }
+
+    private static List<Type> tipoviOd(List<VarInfo> parametri) {
+        List<Type> ts = new ArrayList<>();
+        for (VarInfo v : parametri) ts.add(v.type);
+        return ts;
+    }
 
     private static VarInfo parametar(String ime, Type tip) {
         return new VarInfo(ime, tip, true, null);
