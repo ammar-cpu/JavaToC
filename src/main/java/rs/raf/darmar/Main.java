@@ -1,7 +1,10 @@
 package rs.raf.darmar;
 
 import org.antlr.v4.runtime.CharStreams;
+import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.Token;
+import rs.raf.darmar.error.CompileError;
+import rs.raf.darmar.parser.ThrowingErrorListener;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -43,19 +46,39 @@ public class Main {
             return;
         }
 
-        if (tokens) {
-            printTokens(source);
-            return;
+        try {
+            if (tokens) {
+                printTokens(input, source);
+                return;
+            }
+            parse(input, source);
+        } catch (CompileError e) {
+            System.err.println(e);
+            System.exit(1);
         }
 
-        // TODO: parser -> AstBuilder -> semantika (3 prolaza) -> CGenerator
+        // TODO: AstBuilder -> semantika (3 prolaza) -> CGenerator
         // TODO: --ast ispisuje AST, --run poziva gcc i pokrece program
         System.err.println("darmar: prevodjenje jos nije implementirano");
         System.exit(1);
     }
 
-    private static void printTokens(String source) {
+    private static DarmarLexer lexer(String file, String source) {
         DarmarLexer lexer = new DarmarLexer(CharStreams.fromString(source));
+        lexer.removeErrorListeners();
+        lexer.addErrorListener(new ThrowingErrorListener(file));
+        return lexer;
+    }
+
+    private static DarmarParser.ProgramContext parse(String file, String source) {
+        DarmarParser parser = new DarmarParser(new CommonTokenStream(lexer(file, source)));
+        parser.removeErrorListeners();
+        parser.addErrorListener(new ThrowingErrorListener(file));
+        return parser.program();
+    }
+
+    private static void printTokens(String file, String source) {
+        DarmarLexer lexer = lexer(file, source);
         for (Token t = lexer.nextToken(); t.getType() != Token.EOF; t = lexer.nextToken()) {
             String name = DarmarLexer.VOCABULARY.getSymbolicName(t.getType());
             System.out.printf("%d:%d\t%s\t%s%n", t.getLine(), t.getCharPositionInLine() + 1, name, t.getText());
