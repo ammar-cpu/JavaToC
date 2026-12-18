@@ -12,22 +12,6 @@ import java.util.function.Supplier;
 
 public class CGenerator implements AstVisitor<String> {
 
-    // Rezervisane reci i imena iz C-a / runtime-a / zaglavlja koja ne smeju da se pojave
-    // kao imena promenljivih u generisanom kodu
-    private static final Set<String> C_RESERVED = Set.of(
-            "auto", "break", "case", "char", "const", "continue", "default",
-            "do", "double", "else", "enum", "extern", "float", "for", "goto",
-            "if", "inline", "int", "long", "register", "restrict", "return",
-            "short", "signed", "sizeof", "static", "struct", "switch",
-            "typedef", "union", "unsigned", "void", "volatile", "while",
-            "_Bool", "_Complex", "_Imaginary", "_Alignas", "_Alignof", "_Atomic",
-            "_Generic", "_Noreturn", "_Static_assert", "_Thread_local",
-            "main", "int32_t", "size_t", "NULL",
-            // makroi iz stdint.h / stdlib.h koje generisani kod ukljucuje
-            "INT32_MIN", "INT32_MAX", "SIZE_MAX", "EXIT_SUCCESS", "EXIT_FAILURE",
-            "RAND_MAX", "MB_CUR_MAX"
-    );
-
     private static final String INDENT = "    ";
 
     // Privremene promenljive tekuce funkcije (za redosled izracunavanja, vidi ordered)
@@ -61,9 +45,9 @@ public class CGenerator implements AstVisitor<String> {
         };
     }
 
-    // Ime struct-a u C-u je ime klase (typedef struct Brojac Brojac;)
+    // Sva imena idu kroz NameMangler
     private String className(ClassInfo c) {
-        return cName(c.name);
+        return NameMangler.className(c);
     }
 
     // FUNKCIJA ZA ISPIS
@@ -79,21 +63,14 @@ public class CGenerator implements AstVisitor<String> {
         };
     }
 
-    // IME PROMENLJIVE U C-u
-    // Ako se ime poklapa sa C kljucnom recju ili runtime prefiksom,
-    // dodaje se '_' da generisani kod ne bi pukao pri kompajliranju.
+    // Ime promenljive, parametra ili polja u C-u
     private String cName(String name) {
-        if (C_RESERVED.contains(name) || name.startsWith("darmar_")) {
-            return name + "_";
-        }
-        return name;
+        return NameMangler.ident(name);
     }
 
-    // IME METODE U C-u: Klasa__metoda
-    // Sva imena funkcija idu kroz ovu metodu, pa je overloading (dodavanje tipova
-    // parametara u ime) kasnije izmena na jednom mestu.
+    // Ime metode u C-u: Klasa__metoda__<tipovi parametara> (overloading)
     private String methodName(MethodInfo m) {
-        return className(m.owner) + "__" + m.name;
+        return NameMangler.method(m);
     }
 
     // IMPLICITNA KONVERZIJA
@@ -483,7 +460,7 @@ public class CGenerator implements AstVisitor<String> {
     }
 
     private String slotName(MethodInfo m) {
-        return cName(m.name);
+        return NameMangler.slot(m);
     }
 
     private List<MethodInfo> ownSlots(ClassInfo c) {
@@ -562,11 +539,6 @@ public class CGenerator implements AstVisitor<String> {
     // rucno), generator pravi isti: bez parametara, praznog tela.
     private static List<ConstructorDecl> constructorsOf(ClassDecl c) {
         if (!c.constructors.isEmpty()) {
-            if (c.constructors.size() > 1) {
-                // TODO: overloading konstruktora - tipovi parametara u ime (__init__int)
-                throw new UnsupportedOperationException(
-                        "TODO: vise konstruktora u klasi " + c.name);
-            }
             return c.constructors;
         }
         return List.of(new ConstructorDecl(c.line, c.column, Set.of(), c.name, List.of(),
@@ -579,15 +551,29 @@ public class CGenerator implements AstVisitor<String> {
         return String.join(", ", out);
     }
 
+    // Tipovi parametara konstruktora (za ime); podrazumevani nema info
+    private static List<Type> ctorTypes(ConstructorDecl k) {
+        if (k.info != null) return k.info.paramTypes;
+        List<Type> out = new ArrayList<>();
+        for (Param p : k.params) out.add(p.info != null ? p.info.type : p.type.resolved);
+        return out;
+    }
+
+    // Tipovi parametara izabranog konstruktora (new, super); null je podrazumevani
+    private static List<Type> ctorTypes(MethodInfo ctor) {
+        return ctor != null ? ctor.paramTypes : List.of();
+    }
+
     private String initSignature(ClassDecl c, ConstructorDecl k) {
         String self = className(c.info) + "* this";
-        return "void " + className(c.info) + "__init(" + self
+        return "void " + NameMangler.init(c.info, ctorTypes(k)) + "(" + self
                 + (k.params.isEmpty() ? "" : ", " + params(k.params)) + ")";
     }
 
     private String newSignature(ClassDecl c, ConstructorDecl k) {
         String name = className(c.info);
-        return name + "* " + name + "__new(" + (k.params.isEmpty() ? "void" : params(k.params)) + ")";
+        return name + "* " + NameMangler.alloc(c.info, ctorTypes(k)) + "("
+                + (k.params.isEmpty() ? "void" : params(k.params)) + ")";
     }
 
     // CLASS
@@ -1034,7 +1020,7 @@ public class CGenerator implements AstVisitor<String> {
         String alloc = newSignature(c, k) + " {\n"
                 + INDENT + name + "* this = darmar_new(sizeof(" + name + "));\n"
                 + setVt
-                + INDENT + name + "__init(" + String.join(", ", args) + ");\n"
+                + INDENT + NameMangler.init(c.info, ctorTypes(k)) + "(" + String.join(", ", args) + ");\n"
                 + INDENT + "return this;\n"
                 + "}\n";
         return init + "\n" + alloc;
@@ -1053,7 +1039,7 @@ public class CGenerator implements AstVisitor<String> {
         throw new IllegalStateException("Konstruktor se generise iz ClassDecl");
     }
 
-    // super(id) -> Oblik__init((Oblik*)this, id)
+    // super(id) -> Oblik__init__i((Oblik*)this, id); podrazumevani super() -> Oblik__init((Oblik*)this)
     @Override
     public String visit(SuperCtorCall n) {
         ClassInfo parent = currentClass.parent;
@@ -1061,7 +1047,8 @@ public class CGenerator implements AstVisitor<String> {
         List<String> args = new ArrayList<>();
         args.add(upcast("this", currentClass, parent));
         args.addAll(ordered(n.args, prefix, true));
-        return withPrefix(prefix, className(parent) + "__init(" + String.join(", ", args) + ")")
+        return withPrefix(prefix, NameMangler.init(parent, ctorTypes(n.ctor))
+                + "(" + String.join(", ", args) + ")")
                 + ";\n";
     }
 
@@ -1076,11 +1063,12 @@ public class CGenerator implements AstVisitor<String> {
         return fieldRef(expr(n.target), effectiveType(n.target).cls, n.field);
     }
 
-    // new Brojac(10) -> Brojac__new(10)
+    // new Brojac(10) -> Brojac__new__i(10)
     @Override
     public String visit(NewExpr n) {
         List<String> prefix = new ArrayList<>();
         List<String> args = ordered(n.args, prefix, true);
-        return withPrefix(prefix, className(n.cls) + "__new(" + String.join(", ", args) + ")");
+        return withPrefix(prefix, NameMangler.alloc(n.cls, ctorTypes(n.ctor))
+                + "(" + String.join(", ", args) + ")");
     }
 }
