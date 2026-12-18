@@ -520,7 +520,232 @@ class CGeneratorTest {
                 klasa(cvor, List.of(v, sledeci), List.of(ctor), duzina)));
     }
 
+    // ---------- grupa 5: nasledjivanje i vtable ----------
+
+    // class Oblik { int id; Oblik(int id) { this.id = id; print("Oblik "); println(povrsina()); }
+    //               double povrsina() { return 1; } }
+    // class Krug extends Oblik { double r; Krug(int id, double r) { super(id); this.r = r; }
+    //               double povrsina() { return 3 * r * r + super.povrsina(); } }
+    private static final class Oblici {
+        final ClassInfo oblik = klasaInfo("Oblik");
+        final FieldDecl id = polje(oblik, "id", Type.INT, null);
+        final VarInfo pid = parametar("id", Type.INT);
+        final ConstructorDecl oblikCtor = konstruktor(oblik, List.of(pid));
+        final MethodDecl oblikPovrsina = instMetoda(oblik, "povrsina", Type.DOUBLE, List.of(), false);
+
+        final ClassInfo krug = podklasaInfo("Krug", oblik);
+        final FieldDecl r = polje(krug, "r", Type.DOUBLE, null);
+        final VarInfo kid = parametar("id", Type.INT);
+        final VarInfo kr = parametar("r", Type.DOUBLE);
+        final ConstructorDecl krugCtor = konstruktor(krug, List.of(kid, kr));
+        final MethodDecl krugPovrsina = instMetoda(krug, "povrsina", Type.DOUBLE, List.of(), false);
+
+        Oblici() {
+            oblikCtor.body.stmts.add(dodela(pristup(ovaj(oblik), id), "=", ime(pid)));
+            oblikCtor.body.stmts.add(print(tekst("Oblik ")));
+            oblikCtor.body.stmts.add(println(pozivNaThis(oblikPovrsina)));
+            oblikPovrsina.body.stmts.add(vrati(uDouble(ceo(1))));
+
+            krugCtor.superCall = superPoziv(oblikCtor, ime(kid));
+            krugCtor.body.stmts.add(dodela(pristup(ovaj(krug), r), "=", ime(kr)));
+            redefinise(krugPovrsina, oblikPovrsina);
+            krugPovrsina.body.stmts.add(vrati(bin("+",
+                    bin("*", bin("*", uDouble(ceo(3)), poljeIme(r), Type.DOUBLE), poljeIme(r), Type.DOUBLE),
+                    superMetoda(oblikPovrsina), Type.DOUBLE)));
+        }
+
+        ClassDecl[] decl() {
+            return new ClassDecl[]{
+                    klasa(oblik, List.of(id), List.of(oblikCtor), oblikPovrsina),
+                    klasa(krug, List.of(r), List.of(krugCtor), krugPovrsina)};
+        }
+    }
+
+    @Test
+    void virtuelniPozivIPoljeRoditelja() throws Exception {
+        // Oblik o = new Krug(7, 2); println(o.povrsina()); println(o.id);
+        // Oblik(...) zove povrsina() deteta pre nego sto je r postavljen: 3*0*0 + 1 = 1.0
+        Oblici ob = new Oblici();
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo o = lokalna("o", ob.oblik.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(o, uKlasu(novo(ob.krug, ob.krugCtor, ceo(7), uDouble(ceo(2))), ob.oblik)),
+                println(pozivNa(ime(o), ob.oblikPovrsina)),
+                println(pristup(ime(o), ob.id)));
+        assertEquals("Oblik 1.0\n13.0\n7\n", izvrsiSaKlasama(klasa(glavna, main), ob.decl()));
+    }
+
+    @Test
+    void poljeRoditeljaPrekoDeteta() throws Exception {
+        // Krug k = new Krug(3, 1); println(k.id); println(k.povrsina());   (k.id je polje klase Oblik)
+        Oblici ob = new Oblici();
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo k = lokalna("k", ob.krug.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(k, novo(ob.krug, ob.krugCtor, ceo(3), uDouble(ceo(1)))),
+                println(pristup(ime(k), ob.id)),
+                println(pozivNa(ime(k), ob.krugPovrsina)));
+        assertEquals("Oblik 1.0\n3\n4.0\n", izvrsiSaKlasama(klasa(glavna, main), ob.decl()));
+    }
+
+    @Test
+    void roditeljBezRedefinisanja() throws Exception {
+        // Oblik o = new Oblik(5); println(o.povrsina());   vtable roditelja, njegova metoda
+        Oblici ob = new Oblici();
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo o = lokalna("o", ob.oblik.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(o, novo(ob.oblik, ob.oblikCtor, ceo(5))),
+                println(pozivNa(ime(o), ob.oblikPovrsina)));
+        assertEquals("Oblik 1.0\n1.0\n", izvrsiSaKlasama(klasa(glavna, main), ob.decl()));
+    }
+
+    @Test
+    void redefinisanaMetodaPrekoReferenceRoditelja() throws Exception {
+        // class P { double a; P(double a) { this.a = a; } double obim() { return 4 * a; } }
+        // class K extends P { K(double a) { super(a); } double obim() { return 100 + a; } }
+        // P p = new K(2); println(p.obim());   P q = new P(2); println(q.obim());
+        // P nema roditelja, pa je obim prvi slot u P-ovom vtable-u
+        ClassInfo pi = klasaInfo("P");
+        FieldDecl a = polje(pi, "a", Type.DOUBLE, null);
+        VarInfo pa = parametar("a", Type.DOUBLE);
+        ConstructorDecl pCtor = konstruktor(pi, List.of(pa));
+        pCtor.body.stmts.add(dodela(pristup(ovaj(pi), a), "=", ime(pa)));
+        MethodDecl pObim = instMetoda(pi, "obim", Type.DOUBLE, List.of(), false);
+        pObim.body.stmts.add(vrati(bin("*", uDouble(ceo(4)), poljeIme(a), Type.DOUBLE)));
+
+        ClassInfo ki = podklasaInfo("K", pi);
+        VarInfo ka = parametar("a", Type.DOUBLE);
+        ConstructorDecl kCtor = konstruktor(ki, List.of(ka));
+        kCtor.superCall = superPoziv(pCtor, ime(ka));
+        MethodDecl kObim = instMetoda(ki, "obim", Type.DOUBLE, List.of(), false);
+        redefinise(kObim, pObim);
+        kObim.body.stmts.add(vrati(bin("+", uDouble(ceo(100)), poljeIme(a), Type.DOUBLE)));
+
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo p = lokalna("p", pi.type);
+        VarInfo q = lokalna("q", pi.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(p, uKlasu(novo(ki, kCtor, uDouble(ceo(2))), pi)),
+                println(pozivNa(ime(p), pObim)),
+                dekl(q, novo(pi, pCtor, uDouble(ceo(2)))),
+                println(pozivNa(ime(q), pObim)));
+        assertEquals("102.0\n8.0\n", izvrsiSaKlasama(klasa(glavna, main),
+                klasa(pi, List.of(a), List.of(pCtor), pObim),
+                klasa(ki, List.of(), List.of(kCtor), kObim)));
+    }
+
+    @Test
+    void podrazumevaniKonstruktoriKrozTriNivoa() throws Exception {
+        // class A { int a = 1; }  class B extends A { int b = a + 1; }  class C extends B { int c = b * 10; }
+        // C c = new C(); println(c.a + " " + c.b + " " + c.c);   Java: 1 2 20
+        ClassInfo ai = klasaInfo("A");
+        FieldDecl a = polje(ai, "a", Type.INT, ceo(1));
+        ConstructorDecl aCtor = podrazumevani(ai, null);
+        ClassInfo bi = podklasaInfo("B", ai);
+        FieldDecl b = polje(bi, "b", Type.INT, bin("+", poljeIme(a), ceo(1), Type.INT));
+        ConstructorDecl bCtor = podrazumevani(bi, aCtor);
+        ClassInfo ci = podklasaInfo("C", bi);
+        FieldDecl c = polje(ci, "c", Type.INT, bin("*", poljeIme(b), ceo(10), Type.INT));
+        ConstructorDecl cCtor = podrazumevani(ci, bCtor);
+
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo x = lokalna("x", ci.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(x, novo(ci, cCtor)),
+                println(spoj(spoj(spoj(spoj(pristup(ime(x), a), tekst(" ")), pristup(ime(x), b)), tekst(" ")),
+                        pristup(ime(x), c))));
+        assertEquals("1 2 20\n", izvrsiSaKlasama(klasa(glavna, main),
+                klasa(ai, List.of(a), List.of(aCtor)),
+                klasa(bi, List.of(b), List.of(bCtor)),
+                klasa(ci, List.of(c), List.of(cCtor))));
+    }
+
+    @Test
+    void privatnaMetodaNijeRedefinisanje() throws Exception {
+        // class A { private int tajna() { return 1; } int otkrij() { return tajna(); } }
+        // class B extends A { private int tajna() { return 2; } }
+        // B b = new B(); println(b.otkrij());   Java: 1
+        ClassInfo ai = klasaInfo("A");
+        ConstructorDecl aCtor = podrazumevani(ai, null);
+        MethodDecl aTajna = instMetoda(ai, "tajna", Type.INT, List.of(), true);
+        aTajna.body.stmts.add(vrati(ceo(1)));
+        MethodDecl otkrij = instMetoda(ai, "otkrij", Type.INT, List.of(), false);
+        otkrij.body.stmts.add(vrati(pozivNaThis(aTajna)));
+        ClassInfo bi = podklasaInfo("B", ai);
+        ConstructorDecl bCtor = podrazumevani(bi, aCtor);
+        MethodDecl bTajna = instMetoda(bi, "tajna", Type.INT, List.of(), true);
+        bTajna.body.stmts.add(vrati(ceo(2)));
+
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo b = lokalna("b", bi.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(b, novo(bi, bCtor)),
+                println(pozivNa(ime(b), otkrij)));
+        assertEquals("1\n", izvrsiSaKlasama(klasa(glavna, main),
+                klasa(ai, List.of(), List.of(aCtor), aTajna, otkrij),
+                klasa(bi, List.of(), List.of(bCtor), bTajna)));
+    }
+
+    @Test
+    void upcastUArgumentuIPoredjenju() throws Exception {
+        // static double dupla(Oblik x) { return 2 * x.povrsina(); }
+        // Krug k = new Krug(1, 1); println(dupla(k)); Oblik o = k; println(o == k);
+        Oblici ob = new Oblici();
+        ClassInfo glavna = klasaInfo("Glavna");
+        VarInfo x = parametar("x", ob.oblik.type);
+        MethodDecl dupla = metoda(glavna, "dupla", Type.DOUBLE, List.of(x));
+        dupla.body.stmts.add(vrati(bin("*", uDouble(ceo(2)), pozivNa(ime(x), ob.oblikPovrsina), Type.DOUBLE)));
+        VarInfo k = lokalna("k", ob.krug.type);
+        VarInfo o = lokalna("o", ob.oblik.type);
+        MethodDecl main = mainMetoda(glavna,
+                dekl(k, novo(ob.krug, ob.krugCtor, ceo(1), uDouble(ceo(1)))),
+                println(poziv(dupla, uKlasu(ime(k), ob.oblik))),
+                dekl(o, uKlasu(ime(k), ob.oblik)),
+                println(bin("==", ime(o), uKlasu(ime(k), ob.oblik), Type.BOOLEAN)));
+        assertEquals("Oblik 1.0\n8.0\ntrue\n", izvrsiSaKlasama(klasa(glavna, main, dupla), ob.decl()));
+    }
+
     // ---------- pomocne metode: prave cvorove vec popunjene kao posle semantike ----------
+
+    private static ClassInfo podklasaInfo(String ime, ClassInfo roditelj) {
+        return noviInfo(ime, roditelj);
+    }
+
+    private static SuperCtorCall superPoziv(ConstructorDecl roditeljski, Expr... args) {
+        SuperCtorCall s = new SuperCtorCall(1, 1, Arrays.asList(args));
+        s.ctor = roditeljski.info;
+        return s;
+    }
+
+    // podrazumevani konstruktor koji dodaje semantika; ako klasa ima roditelja, poziva super()
+    private static ConstructorDecl podrazumevani(ClassInfo vlasnik, ConstructorDecl roditeljski) {
+        ConstructorDecl c = new ConstructorDecl(1, 1, EnumSet.noneOf(Modifier.class), vlasnik.name,
+                List.of(), roditeljski == null ? null : superPoziv(roditeljski), blok(), true);
+        c.info = new MethodInfo(vlasnik.name, vlasnik, List.of(), Type.VOID, false, false, true, c);
+        vlasnik.constructors.add(c.info);
+        return c;
+    }
+
+    private static void redefinise(MethodDecl dete, MethodDecl roditelj) {
+        dete.info.overrides = roditelj.info;
+    }
+
+    // super.metoda(): uvek direktan poziv metode roditelja
+    private static MethodCall superMetoda(MethodDecl m, Expr... args) {
+        MethodCall c = new MethodCall(1, 1, null, true, m.name, Arrays.asList(args));
+        c.kind = MethodCall.Kind.DIRECT;
+        c.method = m.info;
+        c.type = m.info.returnType;
+        return c;
+    }
+
+    private static String izvrsiSaKlasama(ClassDecl glavna, ClassDecl... ostale) throws Exception {
+        List<ClassDecl> sve = new ArrayList<>();
+        sve.add(glavna);
+        sve.addAll(Arrays.asList(ostale));
+        return pokreni(new CGenerator().generate(new Program(1, 1, "Test.java", sve)));
+    }
 
     private static FieldDecl polje(ClassInfo vlasnik, String ime, Type tip, Expr init) {
         TypeNode t = new TypeNode(1, 1, tip.toString());
@@ -612,9 +837,10 @@ class CGeneratorTest {
 
     private static ClassDecl klasa(ClassInfo info, List<FieldDecl> polja, List<ConstructorDecl> konstruktori,
                                    MethodDecl... metode) {
-        ClassDecl c = new ClassDecl(1, 1, info.name, null, new ArrayList<>(polja),
-                new ArrayList<>(konstruktori), new ArrayList<>(Arrays.asList(metode)));
-        c.info = info;
+        ClassDecl c = info.decl;
+        c.fields.addAll(polja);
+        c.constructors.addAll(konstruktori);
+        c.methods.addAll(Arrays.asList(metode));
         return c;
     }
 
@@ -653,8 +879,19 @@ class CGeneratorTest {
         return bin("+", l, r, Type.STRING);
     }
 
+    // ClassDecl se pravi odmah (prazan), jer semantika uvek upisuje ClassInfo.decl;
+    // clanovi se dodaju kasnije preko klasa(...)
     private static ClassInfo klasaInfo(String ime) {
-        return new ClassInfo(ime, null);
+        return noviInfo(ime, null);
+    }
+
+    private static ClassInfo noviInfo(String ime, ClassInfo roditelj) {
+        ClassDecl d = new ClassDecl(1, 1, ime, roditelj == null ? null : roditelj.name,
+                new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        ClassInfo c = new ClassInfo(ime, d);
+        c.parent = roditelj;
+        d.info = c;
+        return c;
     }
 
     // static metoda sa praznim telom; naredbe se dodaju u body.stmts (zbog rekurzije)
@@ -697,10 +934,7 @@ class CGeneratorTest {
     }
 
     private static ClassDecl klasa(ClassInfo info, MethodDecl... metode) {
-        ClassDecl c = new ClassDecl(1, 1, info.name, null,
-                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(Arrays.asList(metode)));
-        c.info = info;
-        return c;
+        return klasa(info, List.of(), List.of(), metode);
     }
 
     private static String izvrsiProgram(ClassDecl... klase) throws Exception {
