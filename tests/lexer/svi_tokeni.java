@@ -1,33 +1,32 @@
-// Lexer test: every token kind in the subset plus boundary cases.
-// Not a valid program. Check with: ./darmar tests/lexer/svi_tokeni.java --tokens
-// Expected tokens are noted where they are not obvious.
+// Test leksera: sve vrste tokena i granicni slucajevi.
+// Nije ispravan program, proverava se sa: ./darmar tests/lexer/svi_tokeni.java --tokens
 
-// Keywords
+// kljucne reci
 class extends public private static void int double boolean
 if else while for break continue return new this super null true false
 
-// Keyword as a prefix or with different case: all IDENT
+// sve IDENT
 classA iff int2 newer _this nullable true_ False Class whileLoop returned superb
 
-// Plain identifiers, including names that are not keywords in Darmar
+// obicni identifikatori, i imena koja kod nas nisu kljucne reci
 x _ _x x_1 camelCase ALL_CAPS String System out print println args
 
-// Java keywords outside the subset; expected token depends on how we decide to reject them
+// kljucne reci Jave van podskupa, token zavisi od odluke kako ih odbijamo
 switch do char goto
 
-// Integer literals
+// celi brojevi
 0 7 42 2147483647
 
-// Double literals: each one is a single DOUBLE, not INT DOT INT
+// svaki je jedan DOUBLE_LIT, ne INT_LIT DOT INT_LIT
 3.14 0.5 1.0 10.25
 
-// IDENT DOT IDENT, not a number
+// IDENT DOT IDENT, nije broj
 a.b x1.y2
 
 // IDENT DOT IDENT DOT IDENT LPAREN RPAREN SEMI
 System.out.println();
 
-// String literals
+// stringovi
 ""
 "hello"
 "a \"quoted\" word"
@@ -38,55 +37,55 @@ System.out.println();
 "/* not a comment */"
 "Povrsina: " + p + ", ok: " + ok
 
-// Operators
+// operatori
 + - * / % = += -= ++ -- == != < <= > >= && || !
 
-// Separators
+// separatori
 ( ) { } [ ] ; , .
 
-// Operators without spaces
+// operatori bez razmaka
 a<=b a<b a>=b a>b a==b a!=b a=b
 x++ x-- x+=1 x-=1 a&&b a||b !ok
 
-// LE vs LT ASSIGN
+// LE, pa LT ASSIGN
 a <= b a < = b
 
-// IDENT PLUS_ASSIGN MINUS INT
+// IDENT PLUS_ASSIGN MINUS INT_LIT
 x+=-1
 
-// IDENT INC PLUS IDENT (longest match takes ++ first)
+// IDENT INC PLUS IDENT, najduze poklapanje uzima ++
 a+++b
 
-// IDENT MINUS MINUS IDENT, then IDENT DEC IDENT
+// IDENT MINUS MINUS IDENT, pa IDENT DEC IDENT
 a - -b a--b
 
 // IDENT EQ ASSIGN IDENT
 a===b
 
-// NOT NOT IDENT, then IDENT AND NOT IDENT
+// NOT NOT IDENT, pa IDENT AND NOT IDENT
 !!ok a&&!b
 
-// Comments: nothing on the next lines should show up in --tokens
+// komentari, nista odavde ne sme da se pojavi u --tokens
 /**/
 /***/
-/* one line */
-/* multi
-   line */
-/* contains // a line comment */
-/* contains * and / separately */
-// contains /* a block comment start
+/* jedan red */
+/* vise
+   redova */
+/* sadrzi // linijski komentar */
+/* sadrzi * i / odvojeno */
+// sadrzi /* pocetak blok komentara
 
-// Block comments do not nest: only IDENT after
-/* outer /* inner */ after
+// blok komentari se ne ugnezdavaju, ostaje samo IDENT posle
+/* spoljni /* unutrasnji */ posle
 
 // IDENT IDENT
-a/*inline*/b
+a/*usred*/b
 
 // IDENT DIV IDENT
 a / b
 
-// IDENT, the rest of the line is a comment
+// IDENT, ostatak reda je komentar
 a//b
 
-// Brackets appear only in the main signature
+// zagrade [] postoje samo u potpisu main
 public static void main(String[] args) { }
