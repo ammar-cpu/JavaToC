@@ -1,5 +1,6 @@
 package rs.raf.darmar.semantic;
 
+import rs.raf.darmar.ast.MethodDecl;
 import rs.raf.darmar.ast.Node;
 
 import java.util.List;
@@ -32,6 +33,11 @@ public class MethodInfo {
 
     public boolean isVirtual() {
         return !isStatic && !isPrivate && !isConstructor;
+    }
+
+    // main ima args u Javi, a ovde praznu listu parametara
+    public boolean isMain() {
+        return decl instanceof MethodDecl m && ClassCollector.isMain(m);
     }
 
     public boolean sameParams(MethodInfo other) {

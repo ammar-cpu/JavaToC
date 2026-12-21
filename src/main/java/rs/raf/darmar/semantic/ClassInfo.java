@@ -43,7 +43,8 @@ public final class ClassInfo {
         for (ClassInfo c = this; c != null; c = c.parent)
             for (MethodInfo m : c.methods)
                 if (m.name.equals(methodName) && m.paramTypes.size() == argCount
-                        && (!m.isPrivate || m.owner == caller)   // nedostupne private nisu kandidati, kao u Javi
+                        && !m.isMain()
+                        && (!m.isPrivate || m.owner == caller && m.owner == this)   // private se ne nasledjuje, kao u Javi
                         && result.stream().noneMatch(r -> r.sameParams(m)))
                     result.add(m);
         return result;

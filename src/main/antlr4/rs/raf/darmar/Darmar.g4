@@ -24,29 +24,29 @@ tip       : INT | DOUBLE | BOOLEAN | IDENT ;
 blok : LBRACE naredba* RBRACE ;
 
 naredba
-    : blok
-    | tip IDENT (ASSIGN izraz)? SEMI
-    | prosta SEMI
-    | IF LPAREN izraz RPAREN naredba (ELSE naredba)?
-    | WHILE LPAREN izraz RPAREN naredba
-    | FOR LPAREN forInit? SEMI izraz? SEMI prosta? RPAREN naredba
-    | BREAK SEMI
-    | CONTINUE SEMI
-    | RETURN izraz? SEMI
-    | SUPER LPAREN argumenti? RPAREN SEMI
+    : blok                                                         # BlokNaredba
+    | tip IDENT (ASSIGN izraz)? SEMI                               # Deklaracija
+    | prosta SEMI                                                  # ProstaNaredba
+    | IF LPAREN izraz RPAREN naredba (ELSE naredba)?               # If
+    | WHILE LPAREN izraz RPAREN naredba                            # While
+    | FOR LPAREN forInit? SEMI izraz? SEMI prosta? RPAREN naredba  # For
+    | BREAK SEMI                                                   # Break
+    | CONTINUE SEMI                                                # Continue
+    | RETURN izraz? SEMI                                           # Return
+    | SUPER LPAREN argumenti? RPAREN SEMI                          # SuperKonstruktor
     ;
 
 // new mora pre poziva: za "new A();" vaze obe, a ANTLR bira prvu
 prosta
-    : cilj (ASSIGN | PLUS_ASSIGN | MINUS_ASSIGN) izraz
-    | cilj (INC | DEC)
-    | NEW IDENT LPAREN argumenti? RPAREN
-    | poziv
+    : cilj op=(ASSIGN | PLUS_ASSIGN | MINUS_ASSIGN) izraz  # Dodela
+    | cilj op=(INC | DEC)                                  # IncDec
+    | NEW IDENT LPAREN argumenti? RPAREN                   # NewNaredba
+    | poziv                                                # PozivNaredba
     ;
 
 forInit : tip IDENT ASSIGN izraz | prosta ;
 cilj    : IDENT | postfiks DOT IDENT ;
-poziv   : postfiks ;   // da se zavrsava pozivom proverava semantika
+poziv   : postfiks ;   // da se zavrsava pozivom proverava AstBuilder
 
 // Prioritet ide od prve alternative ka poslednjoj, kao tabela u jezik.md
 izraz
@@ -64,11 +64,17 @@ izraz
 postfiks : primarni (DOT IDENT (LPAREN argumenti? RPAREN)?)* ;
 
 primarni
-    : INT_LIT | DOUBLE_LIT | STRING_LIT | TRUE | FALSE | NULL | THIS
-    | IDENT (LPAREN argumenti? RPAREN)?
-    | SUPER DOT IDENT LPAREN argumenti? RPAREN
-    | NEW IDENT LPAREN argumenti? RPAREN
-    | LPAREN izraz RPAREN
+    : INT_LIT                                   # IntLiteral
+    | DOUBLE_LIT                                # DoubleLiteral
+    | STRING_LIT                                # StringLiteral
+    | (TRUE | FALSE)                            # BoolLiteral
+    | NULL                                      # NullLiteral
+    | THIS                                      # This
+    | IDENT                                     # Ime
+    | IDENT LPAREN argumenti? RPAREN            # PozivMetode
+    | SUPER DOT IDENT LPAREN argumenti? RPAREN  # SuperPoziv
+    | NEW IDENT LPAREN argumenti? RPAREN        # New
+    | LPAREN izraz RPAREN                       # Zagrade
     ;
 
 argumenti : izraz (COMMA izraz)* ;
@@ -96,6 +102,12 @@ SUPER    : 'super' ;
 NULL     : 'null' ;
 TRUE     : 'true' ;
 FALSE    : 'false' ;
+
+// Kljucne reci Jave van podskupa: nijedno pravilo ih ne koristi, pa ih parser odbija
+RESERVED : 'abstract' | 'assert' | 'byte' | 'case' | 'catch' | 'char' | 'const' | 'default' | 'do'
+         | 'enum' | 'final' | 'finally' | 'float' | 'goto' | 'implements' | 'import' | 'instanceof'
+         | 'interface' | 'long' | 'native' | 'package' | 'protected' | 'short' | 'strictfp' | 'switch'
+         | 'synchronized' | 'throw' | 'throws' | 'transient' | 'try' | 'volatile' | '_' ;
 
 DOUBLE_LIT : DIGIT+ '.' DIGIT+ ;
 INT_LIT    : '0' | [1-9] DIGIT* ;   // bez vodecih nula: 010 je u Javi oktalni broj
