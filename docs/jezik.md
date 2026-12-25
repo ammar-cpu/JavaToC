@@ -56,6 +56,12 @@ Zato se ponašanje jezika nigde ne izmišlja. Kad nešto nije jasno, važi ono �
 - statička polja
 - standardna biblioteka, osim ispisa
 - oslobađanje memorije: objekti se nikad ne brišu
+- kovarijantni povratni tip: metoda koja redefiniše metodu roditelja mora da vraća
+  isti tip, a ne potklasu
+- sakrivanje statičkih metoda: statička metoda ne sme da ima isti potpis kao metoda
+  roditelja, ni kad je i ta metoda statička
+- spajanje stringa sa referencom ili sa `null` u ispisu, npr. `"a" + obj`, jer
+  `toString` nije podržan
 
 Proširenja koja razmatramo ako ostane vremena, ovim redom: `abstract` klase,
 statička polja, `instanceof` i kast između klasa, nizovi, interfejsi, Boehm GC.
