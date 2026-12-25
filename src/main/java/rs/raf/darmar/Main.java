@@ -1,7 +1,10 @@
 package rs.raf.darmar;
 
 import org.antlr.v4.runtime.CharStreams;
+import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.Token;
+import rs.raf.darmar.error.CompileError;
+import rs.raf.darmar.parser.ThrowingErrorListener;
 
 import rs.raf.darmar.ast.AstPrinter;
 import rs.raf.darmar.ast.Program;
@@ -49,9 +52,15 @@ public class Main {
             return;
         }
 
-        if (tokens) {
-            printTokens(source);
-            return;
+        try {
+            if (tokens) {
+                printTokens(input, source);
+                return;
+            }
+            parse(input, source);
+        } catch (CompileError e) {
+            System.err.println(e);
+            System.exit(1);
         }
 
         Program program = analyze(source, input);
@@ -85,7 +94,9 @@ public class Main {
     // Runtime se trazi u runtime/ pored darmar.jar-a (target/..), ili u tekucem direktorijumu.
     private static int compileAndRun(String cFile) {
         Path runtime = findRuntime();
-        Path exe = Path.of(cFile.replaceAll("\\.c$", "") + (isWindows() ? ".exe" : ""));
+        // bez .c na kraju izvrsni fajl dobija .out, da gcc ne bi prepisao izvorni kod
+        String base = cFile.endsWith(".c") ? cFile.substring(0, cFile.length() - 2) : cFile + ".out";
+        Path exe = Path.of(base + (isWindows() ? ".exe" : ""));
         try {
             int gcc = new ProcessBuilder("gcc", "-std=c11", "-fwrapv", "-O2",
                     "-I" + runtime, cFile, runtime.resolve("darmar_rt.c").toString(),
@@ -121,8 +132,22 @@ public class Main {
         return File.separatorChar == '\\';
     }
 
-    private static void printTokens(String source) {
+    private static DarmarLexer lexer(String file, String source) {
         DarmarLexer lexer = new DarmarLexer(CharStreams.fromString(source));
+        lexer.removeErrorListeners();
+        lexer.addErrorListener(new ThrowingErrorListener(file));
+        return lexer;
+    }
+
+    private static DarmarParser.ProgramContext parse(String file, String source) {
+        DarmarParser parser = new DarmarParser(new CommonTokenStream(lexer(file, source)));
+        parser.removeErrorListeners();
+        parser.addErrorListener(new ThrowingErrorListener(file));
+        return parser.program();
+    }
+
+    private static void printTokens(String file, String source) {
+        DarmarLexer lexer = lexer(file, source);
         for (Token t = lexer.nextToken(); t.getType() != Token.EOF; t = lexer.nextToken()) {
             String name = DarmarLexer.VOCABULARY.getSymbolicName(t.getType());
             System.out.printf("%d:%d\t%s\t%s%n", t.getLine(), t.getCharPositionInLine() + 1, name, t.getText());
