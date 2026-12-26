@@ -3,18 +3,23 @@ package rs.raf.darmar;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.Token;
-import rs.raf.darmar.error.CompileError;
-import rs.raf.darmar.parser.ThrowingErrorListener;
-
 import rs.raf.darmar.ast.AstPrinter;
 import rs.raf.darmar.ast.Program;
 import rs.raf.darmar.codegen.CGenerator;
+import rs.raf.darmar.error.CompileError;
+import rs.raf.darmar.parser.AstBuilder;
+import rs.raf.darmar.parser.ThrowingErrorListener;
+import rs.raf.darmar.semantic.ClassCollector;
+import rs.raf.darmar.semantic.ClassInfo;
+import rs.raf.darmar.semantic.HierarchyChecker;
+import rs.raf.darmar.semantic.TypeChecker;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 public class Main {
 
@@ -52,18 +57,19 @@ public class Main {
             return;
         }
 
+        Program program;
         try {
             if (tokens) {
                 printTokens(input, source);
                 return;
             }
-            parse(input, source);
+            program = analyze(input, source);
         } catch (CompileError e) {
             System.err.println(e);
             System.exit(1);
+            return;
         }
 
-        Program program = analyze(source, input);
         if (ast) {
             System.out.print(program.accept(new AstPrinter()));
             return;
@@ -82,12 +88,13 @@ public class Main {
         }
     }
 
-    // TODO (spajanje): parser -> AstBuilder -> semantika (3 prolaza).
-    // Greske se prijavljuju kao CompileError i prevodilac izlazi sa kodom != 0.
-    private static Program analyze(String source, String file) {
-        System.err.println("darmar: parser i semantika jos nisu spojeni");
-        System.exit(1);
-        return null;
+    // parser -> AstBuilder -> semantika u 3 prolaza; prva greska se baca kao CompileError
+    private static Program analyze(String file, String source) {
+        Program program = new AstBuilder(file).build(parse(file, source));
+        Map<String, ClassInfo> classes = new ClassCollector(program).collect();
+        new HierarchyChecker(program, classes).check();
+        new TypeChecker(program, classes).check();
+        return program;
     }
 
     // --run: gcc sa istim opcijama kao scripts/run_tests.sh, pa pokretanje.

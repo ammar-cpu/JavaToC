@@ -56,6 +56,12 @@ Zato se ponašanje jezika nigde ne izmišlja. Kad nešto nije jasno, važi ono �
 - statička polja
 - standardna biblioteka, osim ispisa
 - oslobađanje memorije: objekti se nikad ne brišu
+- kovarijantni povratni tip: metoda koja redefiniše metodu roditelja mora da vraća
+  isti tip, a ne potklasu
+- sakrivanje statičkih metoda: statička metoda ne sme da ima isti potpis kao metoda
+  roditelja, ni kad je i ta metoda statička
+- spajanje stringa sa referencom ili sa `null` u ispisu, npr. `"a" + obj`, jer
+  `toString` nije podržan
 
 Proširenja koja razmatramo ako ostane vremena, ovim redom: `abstract` klase,
 statička polja, `instanceof` i kast između klasa, nizovi, interfejsi, Boehm GC.
@@ -64,6 +70,8 @@ statička polja, `instanceof` i kast između klasa, nizovi, interfejsi, Boehm GC
 
 - `int` je 32-bitni i pri prekoračenju se prelama, kao u Javi.
   Generisani C koristi `int32_t` i prevodi se sa `-fwrapv`.
+  Isto važi za `Integer.MIN_VALUE / -1`, koje daje `Integer.MIN_VALUE`, i `% -1`,
+  koje daje `0`; u C-u je to nedefinisano, pa `/` i `%` nad `int` idu preko runtime-a.
 - `double` se ispisuje u Javinom formatu (`1.0`, `0.1`), a ne kao `printf("%f")`.
 - Operandi se izračunavaju sleva nadesno, kao u Javi. U C-u redosled nije definisan,
   pa generator mora da ga očuva kad operandi imaju bočne efekte, npr. `f() + g()`.
@@ -108,7 +116,7 @@ Notacija: `[ x ]` znači nula ili jedan put, `{ x }` nula ili više puta, `|` iz
 
     program      = klasa { klasa } ;
     klasa        = "class" IDENT [ "extends" IDENT ] "{" { clan } "}" ;
-    clan         = polje | konstruktor | metoda ;
+    clan         = main | polje | konstruktor | metoda ;
     modifikatori = { "public" | "private" | "static" } ;
 
     polje        = modifikatori tip IDENT [ "=" izraz ] ";" ;
@@ -120,7 +128,40 @@ Notacija: `[ x ]` znači nula ili jedan put, `{ x }` nula ili više puta, `|` iz
 
     blok         = "{" { naredba } "}" ;
 
-    (* TODO: naredba, izraz, argumenti i poseban oblik za main *)
+    naredba      = blok
+                 | tip IDENT [ "=" izraz ] ";"
+                 | prosta ";"
+                 | "if" "(" izraz ")" naredba [ "else" naredba ]
+                 | "while" "(" izraz ")" naredba
+                 | "for" "(" [ forInit ] ";" [ izraz ] ";" [ prosta ] ")" naredba
+                 | "break" ";" | "continue" ";"
+                 | "return" [ izraz ] ";"
+                 | "super" "(" [ argumenti ] ")" ";" ;
+    prosta       = cilj ( "=" | "+=" | "-=" ) izraz
+                 | cilj ( "++" | "--" )
+                 | poziv
+                 | "new" IDENT "(" [ argumenti ] ")" ;
+    forInit      = tip IDENT "=" izraz | prosta ;
+    cilj         = IDENT | postfiks "." IDENT ;
+
+    izraz        = ili ;
+    ili          = i { "||" i } ;
+    i            = jednakost { "&&" jednakost } ;
+    jednakost    = poredjenje { ( "==" | "!=" ) poredjenje } ;
+    poredjenje   = sabiranje { ( "<" | "<=" | ">" | ">=" ) sabiranje } ;
+    sabiranje    = mnozenje { ( "+" | "-" ) mnozenje } ;
+    mnozenje     = unarni { ( "*" | "/" | "%" ) unarni } ;
+    unarni       = ( "-" | "!" ) unarni | "(" ( "int" | "double" ) ")" unarni | postfiks ;
+    postfiks     = primarni { "." IDENT [ "(" [ argumenti ] ")" ] } ;
+    primarni     = INT | DOUBLE | STRING | "true" | "false" | "null" | "this"
+                 | IDENT [ "(" [ argumenti ] ")" ]
+                 | "super" "." IDENT "(" [ argumenti ] ")"
+                 | "new" IDENT "(" [ argumenti ] ")"
+                 | "(" izraz ")" ;
+    poziv        = postfiks ;   (* semantika proverava da se zavrsava pozivom *)
+    argumenti    = izraz { "," izraz } ;
+
+    main         = "public" "static" "void" "main" "(" "String" "[" "]" IDENT ")" blok ;
 
 **Prioritet operatora**, od najjačeg ka najslabijem:
 

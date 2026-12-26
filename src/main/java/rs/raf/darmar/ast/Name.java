@@ -9,6 +9,7 @@ public class Name extends Expr {
 
     // sintaksa
     public final String name;
+    public boolean inParens;             // (x), ime klase u Javi ne sme u zagrade
 
     // popunjava semantika
     public Kind kind;

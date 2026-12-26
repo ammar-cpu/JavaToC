@@ -1065,6 +1065,6 @@ class CGeneratorTest {
         Process run = new ProcessBuilder(program.toString()).start();
         String izlaz = new String(run.getInputStream().readAllBytes());
         assertTrue(run.waitFor(10, TimeUnit.SECONDS), "program se nije zavrsio");
-        return izlaz;
+        return izlaz.replace("\r\n", "\n");      // na Windows-u stdout u text modu pise \r\n
     }
 }

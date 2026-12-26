@@ -93,7 +93,7 @@ for f in "${programi[@]}"; do
   # merenje ima smisla samo ako oba programa racunaju isto
   isti=-
   if [ -f "$OUT/$ime.jvm.out" ] && [ -f "$OUT/$ime.c.out" ]; then
-    if diff -q "$OUT/$ime.jvm.out" "$OUT/$ime.c.out" > /dev/null; then isti=da; else isti=NE; fi
+    if diff -q --strip-trailing-cr "$OUT/$ime.jvm.out" "$OUT/$ime.c.out" > /dev/null; then isti=da; else isti=NE; fi
   fi
 
   mb() { [ "$1" = - ] && echo - || awk -v k="$1" 'BEGIN { printf "%.1f", k / 1024 }'; }

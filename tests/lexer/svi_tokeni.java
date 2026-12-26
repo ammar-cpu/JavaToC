@@ -9,10 +9,10 @@ if else while for break continue return new this super null true false
 classA iff int2 newer _this nullable true_ False Class whileLoop returned superb
 
 // obicni identifikatori, i imena koja kod nas nisu kljucne reci
-x _ _x x_1 camelCase ALL_CAPS String System out print println args
+x _x x_1 camelCase ALL_CAPS String System out print println args
 
-// kljucne reci Jave van podskupa, token zavisi od odluke kako ih odbijamo
-switch do char goto
+// kljucne reci Jave van podskupa, sve RESERVED
+switch do char goto _
 
 // celi brojevi
 0 7 42 2147483647

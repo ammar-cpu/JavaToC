@@ -36,7 +36,7 @@ class Staticke {
 
     static double stepen(double osnova, int n) {
         double r = 1;
-        for (int i = 0; i < n; i++) r *= osnova;
+        for (int i = 0; i < n; i++) r = r * osnova;
         return r;
     }
 
