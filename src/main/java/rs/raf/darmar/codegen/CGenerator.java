@@ -40,7 +40,7 @@ public class CGenerator implements AstVisitor<String> {
             case BOOLEAN -> "int";
             case STRING -> "const char*";
             case VOID -> "void";
-            case CLASS -> className(t.cls) + "*";
+            case CLASS -> structType(t.cls) + "*";
             case NULL -> "void*";
         };
     }
@@ -48,6 +48,12 @@ public class CGenerator implements AstVisitor<String> {
     // Sva imena idu kroz NameMangler
     private String className(ClassInfo c) {
         return NameMangler.className(c);
+    }
+
+    // Klasa je tip samo kao struct tag, bez typedef-a: tagovi su poseban prostor imena
+    // u C-u, pa promenljiva Tacka i klasa abs ne smetaju (Tacka Tacka = new Tacka();)
+    private String structType(ClassInfo c) {
+        return "struct " + className(c);
     }
 
     // FUNKCIJA ZA ISPIS
@@ -292,10 +298,9 @@ public class CGenerator implements AstVisitor<String> {
 
         sb.append("#include \"darmar_rt.h\"\n\n");
 
-        // typedef za sve klase, pa struct-ovi mogu da pokazuju jedni na druge
+        // deklaracija unapred za sve klase, pa struct-ovi mogu da pokazuju jedni na druge
         for (ClassDecl c : n.classes) {
-            String name = className(c.info);
-            sb.append("typedef struct ").append(name).append(" ").append(name).append(";\n");
+            sb.append(structType(c.info)).append(";\n");
         }
         sb.append("\n");
 
@@ -370,15 +375,15 @@ public class CGenerator implements AstVisitor<String> {
     // inicijalizatora vec imaju 0 / 0.0 / false / NULL, kao u Javi.
     // ---------------------------------------------------------------------
 
-    // struct Kvadrat { Pravougaonik super; ... };  roditelj je prvi clan, pa je
+    // struct Kvadrat { struct Pravougaonik super; ... };  roditelj je prvi clan, pa je
     // pokazivac na dete ujedno pokazivac na roditelja (C11 6.7.2.1p15).
     // Korenska klasa hijerarhije sa vtable-om ima darmar_vt kao prvi clan.
     private String structDecl(ClassDecl c) {
         ClassInfo ci = c.info;
         StringBuilder sb = new StringBuilder();
-        sb.append("struct ").append(className(ci)).append(" {\n");
+        sb.append(structType(ci)).append(" {\n");
         if (ci.parent != null) {
-            sb.append(INDENT).append(className(ci.parent)).append(" super;\n");
+            sb.append(INDENT).append(structType(ci.parent)).append(" super;\n");
         } else if (hasVtable(ci)) {
             sb.append(INDENT).append("const ").append(vtableType(ci)).append("* darmar_vt;\n");
         } else if (c.fields.isEmpty()) {
@@ -425,16 +430,16 @@ public class CGenerator implements AstVisitor<String> {
         return sb.toString();
     }
 
-    // Upcast pokazivaca: (Oblik*)p, ili samo p kad je vec tog tipa
+    // Upcast pokazivaca: (struct Oblik*)p, ili samo p kad je vec tog tipa
     private String upcast(String code, ClassInfo from, ClassInfo to) {
         if (from == to) return code;
-        return "(" + className(to) + "*)" + code;
+        return "(" + structType(to) + "*)" + code;
     }
 
-    // Isto, ali za levu stranu "->": ((Oblik*)p)->darmar_vt
+    // Isto, ali za levu stranu "->": ((struct Oblik*)p)->darmar_vt
     private String upcastForMember(String code, ClassInfo from, ClassInfo to) {
         if (from == to) return code;
-        return "((" + className(to) + "*)" + code + ")";
+        return "((" + structType(to) + "*)" + code + ")";
     }
 
     // Polje f objekta obj ciji je staticki tip cls: p->super.id
@@ -446,7 +451,7 @@ public class CGenerator implements AstVisitor<String> {
     // VTABLE
     // Slot dobijaju samo metode koje neka potklasa redefinise, u vtable-u klase
     // koja ih prva deklarise. vtable deteta pocinje vtable-om roditelja:
-    //     struct Pravougaonik__vtable { Oblik__vtable super; double (*obim)(Pravougaonik* this); };
+    //     struct Pravougaonik__vtable { Oblik__vtable super; double (*obim)(struct Pravougaonik* this); };
     // Sve implementacije slota primaju this tipa klase koja ga je deklarisala, pa se
     // u vtable upisuju bez kastovanja pokazivaca na funkciju.
     // ---------------------------------------------------------------------
@@ -483,7 +488,7 @@ public class CGenerator implements AstVisitor<String> {
         }
         for (MethodInfo m : own) {
             List<String> ps = new ArrayList<>();
-            ps.add(className(c) + "* this");
+            ps.add(structType(c) + "* this");
             for (Type t : m.paramTypes) ps.add(cType(t));
             sb.append(INDENT).append(cType(m.returnType)).append(" (*").append(slotName(m))
                     .append(")(").append(String.join(", ", ps)).append(");\n");
@@ -565,14 +570,14 @@ public class CGenerator implements AstVisitor<String> {
     }
 
     private String initSignature(ClassDecl c, ConstructorDecl k) {
-        String self = className(c.info) + "* this";
+        String self = structType(c.info) + "* this";
         return "void " + NameMangler.init(c.info, ctorTypes(k)) + "(" + self
                 + (k.params.isEmpty() ? "" : ", " + params(k.params)) + ")";
     }
 
     private String newSignature(ClassDecl c, ConstructorDecl k) {
-        String name = className(c.info);
-        return name + "* " + NameMangler.alloc(c.info, ctorTypes(k)) + "("
+        String type = structType(c.info);
+        return type + "* " + NameMangler.alloc(c.info, ctorTypes(k)) + "("
                 + (k.params.isEmpty() ? "void" : params(k.params)) + ")";
     }
 
@@ -603,7 +608,7 @@ public class CGenerator implements AstVisitor<String> {
         if (!m.info.isStatic) {
             // instance metoda dobija this; redefinisana prima tip klase slota
             ClassInfo self = selfClass(m.info);
-            ps.add(className(self) + (self == m.info.owner ? "* this" : "* darmar_self"));
+            ps.add(structType(self) + (self == m.info.owner ? "* this" : "* darmar_self"));
         }
         if (!isMain(m)) {
             for (Param p : m.params) ps.add(p.accept(this));
@@ -613,12 +618,12 @@ public class CGenerator implements AstVisitor<String> {
     }
 
     // Redefinisana metoda prvo kastuje darmar_self u sopstveni tip:
-    //     Pravougaonik* this = (Pravougaonik*)darmar_self;
+    //     struct Pravougaonik* this = (struct Pravougaonik*)darmar_self;
     @Override
     public String visit(MethodDecl n) {
         String prologue = "";
         if (!n.info.isStatic && selfClass(n.info) != n.info.owner) {
-            String own = className(n.info.owner);
+            String own = structType(n.info.owner);
             prologue = own + "* this = (" + own + "*)darmar_self;";
         }
         String pro = prologue;
@@ -828,6 +833,11 @@ public class CGenerator implements AstVisitor<String> {
         }
         List<String> prefix = new ArrayList<>();
         List<String> ops = ordered(List.of(n.left, n.right), prefix);
+        // int / i % idu preko runtime-a zbog MIN_VALUE / -1 (darmar_rt.h)
+        if ((n.op.equals("/") || n.op.equals("%")) && n.type.kind == Type.Kind.INT) {
+            String f = n.op.equals("/") ? "darmar_div" : "darmar_mod";
+            return withPrefix(prefix, f + "(" + ops.get(0) + ", " + ops.get(1) + ")");
+        }
         return withPrefix(prefix, "(" + ops.get(0) + " " + n.op + " " + ops.get(1) + ")");
     }
 
@@ -874,7 +884,7 @@ public class CGenerator implements AstVisitor<String> {
     }
 
     // b.dohvati(x) -> Brojac__dohvati(b, x); dohvati(x) unutar klase -> Brojac__dohvati(this, x);
-    // super.opisi() -> Oblik__opisi((Oblik*)this). Objekat se izracunava pre argumenata.
+    // super.opisi() -> Oblik__opisi((struct Oblik*)this). Objekat se izracunava pre argumenata.
     private String directCall(MethodCall n) {
         Expr target = callTarget(n);
         List<Expr> operands = new ArrayList<>();
@@ -887,7 +897,7 @@ public class CGenerator implements AstVisitor<String> {
     }
 
     // o.povrsina() -> o->darmar_vt->povrsina(o)
-    // p.obim()     -> ((const Pravougaonik__vtable*)((Oblik*)p)->darmar_vt)->obim(p)
+    // p.obim()     -> ((const Pravougaonik__vtable*)((struct Oblik*)p)->darmar_vt)->obim(p)
     // Objekat se koristi dva puta, pa ide u privremenu promenljivu ako nije stabilan.
     private String virtualCall(MethodCall n) {
         Expr target = callTarget(n);
@@ -1014,11 +1024,11 @@ public class CGenerator implements AstVisitor<String> {
             ClassInfo root = rootClass(c.info);
             setVt = root == c.info
                     ? INDENT + "this->darmar_vt = &" + name + "__vt;\n"
-                    : INDENT + "((" + className(root) + "*)this)->darmar_vt = (const "
+                    : INDENT + "((" + structType(root) + "*)this)->darmar_vt = (const "
                     + vtableType(root) + "*)&" + name + "__vt;\n";
         }
         String alloc = newSignature(c, k) + " {\n"
-                + INDENT + name + "* this = darmar_new(sizeof(" + name + "));\n"
+                + INDENT + structType(c.info) + "* this = darmar_new(sizeof(" + structType(c.info) + "));\n"
                 + setVt
                 + INDENT + NameMangler.init(c.info, ctorTypes(k)) + "(" + String.join(", ", args) + ");\n"
                 + INDENT + "return this;\n"
@@ -1039,7 +1049,7 @@ public class CGenerator implements AstVisitor<String> {
         throw new IllegalStateException("Konstruktor se generise iz ClassDecl");
     }
 
-    // super(id) -> Oblik__init__i((Oblik*)this, id); podrazumevani super() -> Oblik__init((Oblik*)this)
+    // super(id) -> Oblik__init__i((struct Oblik*)this, id); podrazumevani super() -> Oblik__init((struct Oblik*)this)
     @Override
     public String visit(SuperCtorCall n) {
         ClassInfo parent = currentClass.parent;

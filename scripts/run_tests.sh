@@ -20,7 +20,7 @@ for f in tests/valid/*.java; do
   if java -jar "$JAR" "$f" -o "$OUT/$name.c" 2> "$OUT/$name.err" \
      && gcc -std=c11 -fwrapv -O2 -Iruntime "$OUT/$name.c" runtime/darmar_rt.c -o "$OUT/$name" 2>> "$OUT/$name.err" \
      && "$OUT/$name" > "$OUT/$name.out" 2>> "$OUT/$name.err" \
-     && diff -q "$expected" "$OUT/$name.out" > /dev/null; then
+     && diff -q --strip-trailing-cr "$expected" "$OUT/$name.out" > /dev/null; then
     echo "OK    $f"; pass=$((pass+1))
   else
     echo "PAO   $f  (vidi $OUT/$name.err)"; fail=$((fail+1))

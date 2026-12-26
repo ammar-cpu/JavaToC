@@ -18,45 +18,45 @@ import java.util.Set;
  * Duzina je tu da f(int, X) i f(iX) ne bi dali isto ime. Bez parametara nema
  * sufiksa (Brojac__dohvati, Tacka__init). Povratni tip nije deo imena, jer Java ne
  * dozvoljava preopterecivanje samo po njemu.
+ *
+ * '_' u Java imenu postaje "_1" (kao u JNI-ju), pa "__" u C imenu uvek dolazi od
+ * prevodioca: metoda b__c klase A i metoda c klase A__b ne daju isto ime, a
+ * korisnicko ime ne moze da pocne sa darmar_ ni da se zavrsi sa '_'.
  */
 public final class NameMangler {
 
-    // Rezervisane reci i imena iz C-a / runtime-a / zaglavlja koja ne smeju da se pojave
-    // kao imena promenljivih, polja i struct-ova u generisanom kodu
+    // C kljucne reci koje nisu i kljucne reci Jave, i imena iz zaglavlja bez '_'
+    // (ostala imena iz stdint.h i stddef.h imaju '_', pa ih escape vec pokriva)
     private static final Set<String> C_RESERVED = Set.of(
-            "auto", "break", "case", "char", "const", "continue", "default",
-            "do", "double", "else", "enum", "extern", "float", "for", "goto",
-            "if", "inline", "int", "long", "register", "restrict", "return",
-            "short", "signed", "sizeof", "static", "struct", "switch",
-            "typedef", "union", "unsigned", "void", "volatile", "while",
-            "_Bool", "_Complex", "_Imaginary", "_Alignas", "_Alignof", "_Atomic",
-            "_Generic", "_Noreturn", "_Static_assert", "_Thread_local",
-            "main", "int32_t", "size_t", "NULL",
-            // makroi iz stdint.h / stdlib.h koje generisani kod ukljucuje
-            "INT32_MIN", "INT32_MAX", "SIZE_MAX", "EXIT_SUCCESS", "EXIT_FAILURE",
-            "RAND_MAX", "MB_CUR_MAX"
+            "auto", "extern", "inline", "register", "restrict", "signed", "sizeof",
+            "struct", "typedef", "union", "unsigned",
+            "main", "NULL", "offsetof"
     );
+
+    // Imena koja prevodilac dodaje posle Klasa__ (konstruktor, alokacija, vtable),
+    // pa metoda sa tim imenom dobija '_' na kraju: init() -> Tacka__init_
+    private static final Set<String> GENERATED = Set.of("init", "vt", "vtable");
 
     private NameMangler() {
     }
 
-    // Ime promenljive, parametra ili polja. Ako se poklapa sa C kljucnom recju ili
-    // runtime prefiksom, dodaje se '_' da generisani kod ne bi pukao pri kompajliranju.
+    // Ime promenljive, parametra ili polja: '_' -> "_1", a C kljucna rec dobija '_'
+    // na kraju, sto escape-ovano ime inace nikad nema
     public static String ident(String name) {
-        if (C_RESERVED.contains(name) || name.startsWith("darmar_")) {
-            return name + "_";
-        }
-        return name;
+        String s = name.replace("_", "_1");
+        return C_RESERVED.contains(s) ? s + "_" : s;
     }
 
-    // Ime struct-a je ime klase (typedef struct Brojac Brojac;)
+    // Ime struct-a je ime klase (struct Brojac), a i prefiks svih njenih funkcija
     public static String className(ClassInfo c) {
         return ident(c.name);
     }
 
-    // Klasa__metoda__<tipovi>
+    // Klasa__metoda__<tipovi>; posle Klasa__ C kljucne reci ne smetaju, pa samo escape '_'
     public static String method(MethodInfo m) {
-        return className(m.owner) + "__" + m.name + suffix(m.paramTypes);
+        String name = m.name.replace("_", "_1");
+        if (GENERATED.contains(name)) name += "_";
+        return className(m.owner) + "__" + name + suffix(m.paramTypes);
     }
 
     // Klasa__init__<tipovi>: inicijalizacija objekta (super, polja, telo konstruktora)
@@ -88,7 +88,7 @@ public final class NameMangler {
             case INT -> "i";
             case DOUBLE -> "d";
             case BOOLEAN -> "b";
-            case CLASS -> t.cls.name.length() + t.cls.name;
+            case CLASS -> className(t.cls).length() + className(t.cls);
             default -> throw new IllegalArgumentException("Tip ne moze biti parametar: " + t);
         };
     }

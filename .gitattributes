@@ -1,0 +1,3 @@
+# skripte moraju da imaju LF i na Windows-u, inace bash puca na \r
+*.sh   text eol=lf
+darmar text eol=lf
