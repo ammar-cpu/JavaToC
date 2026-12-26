@@ -1,0 +1,34 @@
+broj oblika: 8
+1. #1 krug r=1.5 povrsina=7.068577499999999 obim=9.424769999999999
+2. #2 pravougaonik 2.0x3.0 povrsina=6.0 obim=10.0
+3. #3 kvadrat (pravougaonik 2.5x2.5) povrsina=6.25 obim=10.0
+4. #4 krug r=1.0 povrsina=3.14159 obim=6.28318
+5. #6 pravougaonik 1.0x10.0 povrsina=10.0 obim=22.0
+6. #6 pravougaonik 1.0x10.0 povrsina=10.0 obim=22.0
+7. #7 trougao povrsina=6.0 obim=12.0
+8. #8 trougao povrsina=1.9843134832984428 obim=7.0
+ukupna povrsina: 50.44448098329844
+ukupni obim: 98.70795
+najveci: #6 pravougaonik 1.0x10.0 povrsina=10.0 obim=22.0
+krugova: 2, trouglova: 2, cetvorouglova: 4
+isti objekat: true
+razliciti: true
+van liste: true
+posle sortiranja:
+1. #8 trougao povrsina=1.9843134832984428 obim=7.0
+2. #4 krug r=1.0 povrsina=3.14159 obim=6.28318
+3. #2 pravougaonik 2.0x3.0 povrsina=6.0 obim=10.0
+4. #7 trougao povrsina=6.0 obim=12.0
+5. #3 kvadrat (pravougaonik 2.5x2.5) povrsina=6.25 obim=10.0
+6. #1 krug r=1.5 povrsina=7.068577499999999 obim=9.424769999999999
+7. #6 pravougaonik 1.0x10.0 povrsina=10.0 obim=22.0
+8. #6 pravougaonik 1.0x10.0 povrsina=10.0 obim=22.0
+posle brisanja malih: 6
+1. #2 pravougaonik 2.0x3.0 povrsina=6.0 obim=10.0
+2. #7 trougao povrsina=6.0 obim=12.0
+3. #3 kvadrat (pravougaonik 2.5x2.5) povrsina=6.25 obim=10.0
+4. #1 krug r=1.5 povrsina=7.068577499999999 obim=9.424769999999999
+5. #6 pravougaonik 1.0x10.0 povrsina=10.0 obim=22.0
+6. #6 pravougaonik 1.0x10.0 povrsina=10.0 obim=22.0
+prazna: 0 true
+povrsina prazne: 0.0

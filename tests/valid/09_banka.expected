@@ -1,0 +1,32 @@
+#100 obican: 500.0 (0 transakcija)
+#101 tekuci: 200.0 (0 transakcija)
+#102 stedni (obican): 1000.0 (0 transakcija)
+#103 tekuci: 0.0 (0 transakcija)
+isplata 300 sa obicnog: true
+isplata 300 sa obicnog: false
+isplata 350 sa tekuceg: true
+isplata 100 sa tekuceg: true
+isplata 1 sa stednog: true
+isplata 2 sa stednog: true
+isplata 3 sa stednog: false
+prenos: true, stanje 101: -130.0
+prenos sa nepostojeceg: false
+prenos na nepostojeci: false
+prenos previse: false
+--- pre obracuna ---
+#100 obican: 135.5 (6 transakcija)
+#101 tekuci: -130.0 (3 transakcija)
+#102 stedni (obican): 901.0 (3 transakcija)
+#103 tekuci: 0.0 (0 transakcija)
+--- posle obracuna ---
+#100 obican: 135.5 (6 transakcija)
+#101 tekuci: -143.0 (4 transakcija)
+#102 stedni (obican): 919.02 (4 transakcija)
+#103 tekuci: 0.0 (0 transakcija)
+isplata sa stednog posle obracuna: true
+ukupno u filijali: 901.52
+najbogatiji: #102 stedni (obican): 909.02 (5 transakcija)
+transakcija ukupno: 15
+nadji 103 == null: false
+nadji 104 == null: true
+isti racun: true
